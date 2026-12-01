@@ -1,5 +1,5 @@
-// Entry point for every public page: preserve the existing app, then add Shopzent enhancements.
-import { chrome, decorate, productCard, wishlistIds, media } from './layout.js';
+// Entry point for every public page: preserve existing behavior and apply Shopzent improvements.
+import { chrome, decorate, productCard, wishlistIds, media, categories } from './layout.js';
 import * as C from './pages/catalog.js';
 import * as A from './pages/account.js';
 import * as G from './pages/game.js';
@@ -16,6 +16,27 @@ const PAGES = {
   payment: A.payment, 'payment-submit': A.paymentSubmit, orders: A.orders, order: A.orderDetail, wallet: A.walletPage, returns: A.returnsPage,
   game: G.gamePage, games: GH.gamesHub, play: GH.arcadePage,
 };
+
+async function enhanceCategoryPhotos() {
+  try {
+    const cats = await categories();
+    if (!Array.isArray(cats)) return;
+    const bySlug = new Map(cats.map((c) => [c.slug, c]));
+    document.querySelectorAll('a[href*="category="]').forEach((a) => {
+      let slug = '';
+      try { slug = new URL(a.href, location.href).searchParams.get('category') || ''; } catch {}
+      const cat = bySlug.get(slug);
+      if (!cat) return;
+      const icon = a.querySelector('.ic');
+      if (!icon) return;
+      const src = media(cat.banner_url || cat.image_url || cat.icon) || '';
+      if (!src || /^data:text|javascript:/i.test(src)) return;
+      icon.innerHTML = `<img src="${esc(src)}" alt="${esc(cat.name)}" loading="lazy" decoding="async">`;
+      icon.setAttribute('aria-label', cat.name);
+      icon.classList.add('has-photo');
+    });
+  } catch (e) { console.warn('Category photos unavailable', e); }
+}
 
 function geoAsk(vid) {
   try {
@@ -37,14 +58,6 @@ function geoAsk(vid) {
   } catch {}
 }
 
-function closedPage(st) {
-  const wa = (window.SHOPZENT_CONFIG && window.SHOPZENT_CONFIG.WHATSAPP_FALLBACK) || '9942598154';
-  const root = document.body.dataset.root || '.';
-  document.title = 'SHOPZENT — thodi der me wapas | Back soon';
-  document.body.className = ''; document.body.removeAttribute('data-page');
-  document.body.innerHTML = `<main id="main" style="min-height:100vh;display:grid;place-items:center;padding:20px;background:#0E0818"><div style="max-width:440px;width:100%;background:#1B1230;color:#fff;text-align:center;border:1px solid #343043;border-radius:28px;padding:28px 22px;box-shadow:0 30px 80px rgba(0,0,0,.4)"><img src="${root}/assets/logo-lockup.png?v=6" alt="SHOPZENT" style="height:44px;margin-bottom:14px"><div style="font-size:3rem;line-height:1" aria-hidden="true">🛠️</div><h1 style="font-size:1.35rem;margin:12px 0 6px">Website abhi thodi der ke liye band hai</h1><p style="font-size:1.05rem;margin:0 0 14px"><b>Jaldi wapas aayenge 🙏</b></p><p style="color:#d1d5db;margin:0 0 6px">SHOPZENT is temporarily closed for a short while.<br>We will be back very soon.</p>${st && st.message ? `<p style="background:rgba(167,139,250,.18);border-radius:14px;padding:10px 12px;margin:14px 0;color:#ede9fe">${esc(st.message)}</p>` : ''}<a href="${waLink(wa, 'Hi SHOPZENT')}" rel="noopener" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:999px;background:#16a34a;color:#fff;font-weight:700;text-decoration:none">WhatsApp support</a><p style="margin:16px 0 0;font-size:.8rem"><a href="${root}/admin/index.html" style="color:#9ca3af;text-decoration:none">Admin</a></p></div></main>`;
-}
-
 async function applySmartCatalog(page) {
   const params = new URLSearchParams(location.search);
   const q = (params.get('q') || '').trim().slice(0, 80);
@@ -55,35 +68,21 @@ async function applySmartCatalog(page) {
       if (box) {
         await decorate(all);
         const wish = await wishlistIds();
-        box.innerHTML = all.length ? all.slice(0, 24).map((p) => productCard(p, wish)).join('') : `<div class="empty" style="grid-column:1/-1"><p>No exact match found.</p><a class="btn sec" href="products.html">Browse all available products</a></div>`;
+        box.innerHTML = all.length ? all.slice(0, 24).map((p) => productCard(p, wish)).join('') : '<div class="empty" style="grid-column:1/-1"><p>No exact match found.</p><a class="btn sec" href="products.html">Browse all available products</a></div>';
         const count = document.getElementById('count');
         if (count) count.textContent = `${all.length} product${all.length === 1 ? '' : 's'}`;
         rememberDisplayed('search:' + q, all.slice(0, 24));
       }
     } catch (e) { console.warn('smart search ranking unavailable', e); }
   }
-
   if (['home', 'categories', 'trending', 'deals', 'featured', 'products'].includes(page)) {
     try {
       const all = await api.select('products', { eq: { published: true }, limit: 500 });
       const key = page + ':' + (params.get('category') || 'all');
-      const rotated = rotateAvailableProducts(all, key);
-      rememberDisplayed(key, rotated.slice(0, 24));
-
-      if (page === 'categories') {
-        const grid = document.getElementById('cat-grid');
-        if (grid) {
-          const links = [...grid.querySelectorAll('.cat')];
-          const order = new Map(rotated.filter((p) => p.category_id).map((p) => [p.category_id, p]));
-          links.sort((a, b) => {
-            const ai = [...links].indexOf(a), bi = [...links].indexOf(b);
-            return (Math.abs((ai * 37) ^ key.length) - Math.abs((bi * 37) ^ key.length));
-          });
-          links.forEach((x) => grid.appendChild(x));
-        }
-      }
+      rememberDisplayed(key, rotateAvailableProducts(all, key).slice(0, 24));
     } catch (e) { console.warn('catalog rotation unavailable', e); }
   }
+  await enhanceCategoryPhotos();
 }
 
 (async () => {
@@ -95,8 +94,11 @@ async function applySmartCatalog(page) {
   const st = await statusP;
   if (st && st.published === false) {
     const me = await api.auth.profile().catch(() => null);
-    if (me && ['admin', 'super_admin'].includes(me.role)) document.body.insertAdjacentHTML('afterbegin', '<div style="background:#dc2626;color:#fff;text-align:center;padding:8px;font-weight:600;position:relative;z-index:9999">Preview: website is unpublished. Admin access is shown normally.</div>');
-    else { closedPage(st); return; }
+    if (me && ['admin', 'super_admin'].includes(me.role)) document.body.insertAdjacentHTML('afterbegin', '<div style="background:#dc2626;color:#fff;text-align:center;padding:8px;font-weight:600;position:relative;z-index:9999">Preview: website is unpublished.</div>');
+    else {
+      const wa = window.SHOPZENT_CONFIG?.WHATSAPP_FALLBACK || '9942598154';
+      document.title = 'SHOPZENT — Back soon'; document.body.innerHTML = `<main id="main" style="min-height:100vh;display:grid;place-items:center;padding:20px;background:#0E0818"><div style="max-width:440px;background:#1B1230;color:#fff;text-align:center;border-radius:28px;padding:28px 22px"><div style="font-size:3rem">🛠️</div><h1>Website abhi thodi der ke liye band hai</h1><p>Jaldi wapas aayenge 🙏</p><a class="btn" href="${waLink(wa, 'Hi SHOPZENT')}" target="_blank" rel="noopener">WhatsApp support</a></div></main>`; return;
+    }
   }
   try {
     if (!DEMO) {
@@ -112,7 +114,5 @@ async function applySmartCatalog(page) {
   } catch (e) {
     if (e && e.message === 'redirect') return;
     console.error(e);
-    const m = document.getElementById('main');
-    if (m && !m.dataset.static) m.insertAdjacentHTML('afterbegin', '<div class="container"><div class="alert bad">This page could not load completely. Please refresh.</div></div>');
   }
 })();

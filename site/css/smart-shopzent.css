@@ -6,5 +6,8 @@ form.search{position:relative;z-index:5}
 .sz-search-suggestion:hover,.sz-search-suggestion:focus{background:#242832}
 .sz-search-suggestion img{width:42px;height:42px;object-fit:cover;border-radius:8px;background:#272b32}
 .sz-search-suggestion span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sz-search-suggestion b{font-size:.85rem}
-.sz-search-empty{padding:14px;font-size:.88rem;color:#cbd5e1}.sz-search-empty a{color:#c4b5fd}
+.sz-search-suggestion b{font-size:.85rem}.sz-search-empty{padding:14px;font-size:.88rem;color:#cbd5e1}.sz-search-empty a{color:#c4b5fd}
+
+/* Real category photo treatment */
+.cats .cat .ic.has-photo{font-size:0!important;overflow:hidden}
+.cats .cat .ic.has-photo img{width:100%!important;height:100%!important;object-fit:cover!important;filter:none!important}

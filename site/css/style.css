@@ -1,3 +1,8 @@
 @import url("https://raw.githubusercontent.com/ravikumar9142177/shopzent/a64c47774498dd8094b006ae5a0de3f06d41010a/site/css/style.css");
 @import url("./wallet-dashboard-colors.css");
 @import url("./smart-shopzent.css");
+
+/* Real category photos replace legacy emoji tiles. */
+.cats .cat .ic{font-size:0!important;overflow:hidden;background:#181818}
+.cats .cat .ic.has-photo img{width:100%!important;height:100%!important;object-fit:cover!important;border-radius:inherit;filter:none!important}
+.cats .cat .ic::after{display:none}
