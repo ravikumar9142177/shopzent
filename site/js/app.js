@@ -25,7 +25,7 @@ function geoAsk(vid) {
       const u = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + pos.coords.latitude.toFixed(2) + '&longitude=' + pos.coords.longitude.toFixed(2) + '&localityLanguage=en';
       const j = await (await fetch(u)).json(); const adm = (j.localityInfo && j.localityInfo.administrative) || []; const dist = (adm.find((a) => a.adminLevel === 5 && /district/i.test(a.name)) || adm.find((a) => a.adminLevel === 5) || {}).name || j.city || '';
       const vill = j.locality || j.city || '';
-      if (j.principalSubdivision) await api.rpc('track_visit_geo', { p_vid: vid, p_state: j.principalSubdivision, p_district: dist, p_village: vill });
+      if (j.principalSubdivision) await api.rpc('track_visit_geo', { p_vid: vid, p_state: j.principalSubdivision, p_district: dist, p_village: vill, p_country: j.countryName || j.countryCode || 'Unknown' });
       localStorage.setItem('sz_geo_day', day);
     } catch (e) { try { if (e && e.code === 1) localStorage.setItem('sz_geo_deny', new Date().toISOString().slice(0, 10)); } catch {} } }, 3000);
   } catch {}
