@@ -115,7 +115,7 @@ export async function home() {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (hold || document.hidden) return; i = (i + 1) % dots.length; go(i); }, 4000); } }
   $('#h-cats').innerHTML = cats.map((c) => `<a class="cat" href="products.html?category=${encodeURIComponent(c.slug)}"><span class="ic" aria-hidden="true">${/^https?:|\//.test(c.icon || '') ? `<img loading="lazy" decoding="async" src="${esc(media(c.icon))}" alt="">` : esc(c.icon || '🛍️')}</span>${esc(c.name)}</a>`).join('') || '<p class="muted">Categories will appear here.</p>';
   $('#h-coll').innerHTML = cats.slice(0, 3).map((c) => `<a class="banner-card" href="products.html?category=${encodeURIComponent(c.slug)}"><img loading="lazy" src="${esc(media(c.banner_url) || 'assets/banners/promo.svg')}" alt="${esc(c.name)} collection"></a>`).join('');
-  const all = await api.select('products', { ...PUB, order: { col: 'created_at', asc: false }, limit: 200 });
+  const all = (await api.select('products', { ...PUB, order: { col: 'created_at', asc: false }, limit: 200 })).filter((p) => p.availability === 'in_stock');
   const shuf = (a) => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
   const pick = (f, n = 8) => shuf(all.filter(f)).slice(0, n);
   await renderProducts($('#h-trending'), pick((p) => p.is_trending), 'Trending products will appear here.');
@@ -218,10 +218,11 @@ export async function listing(kind) {
     <select id="f-brand" aria-label="Brand"><option value="">All brands</option>${brs.map((b) => `<option value="${esc(b.slug)}" ${b.slug === bs ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
     <select id="f-type" aria-label="Type"><option value="">Direct + affiliate</option><option value="direct">SHOPZENT direct</option><option value="affiliate">Amazon / Flipkart</option></select>
     <select id="f-sort" aria-label="Sort"><option value="recommended">Recommended</option><option value="new">Newest</option><option value="popular">Popular</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="discount">Biggest discount</option></select>
-    <label class="chip"><input type="checkbox" id="f-stock"> In stock</label></div>
+    <label class="chip"><input type="checkbox" id="f-stock" checked disabled> In-stock products only</label></div>
   <p class="small muted" id="count" aria-live="polite"></p><div class="grid" id="list">${skeletonCards(8)}</div><div class="center" style="margin:20px 0"><button class="btn sec" id="more" hidden>Load more</button></div></div>`;
   if (kind === 'products') adSlot($('#ad-top'), 'products_top'); else adSlot($('#ad-top'), 'sidebar');
   if (param('sort')) $('#f-sort').value = param('sort'); else $('#f-sort').value = 'recommended';
+  $('#f-stock').checked = true; $('#f-stock').disabled = true;
   if (param('type') === 'direct') { $('#f-type').value = 'direct'; const h = $('.phead h1'); if (h && kind === 'products' && !cat && !br && !q) h.textContent = 'SHOPZENT Products'; }
   let all = [], shown = 24;
   const filters = { ...PUB, order: { col: 'created_at', asc: false }, limit: 500 };
@@ -306,7 +307,7 @@ export async function product() {
   if (!aff && !noPrice && !p.is_sample) { const ld = document.createElement('script'); ld.type = 'application/ld+json'; ld.textContent = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: p.name, image: imgs.filter((u) => /^https:/.test(u)), sku: p.product_code, offers: { '@type': 'Offer', priceCurrency: 'INR', price: String(p.price), availability: p.availability === 'in_stock' ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' } }); document.head.appendChild(ld); }
 }
 export async function categoriesPage() {
-  const cats = await categories(); const prods = await api.select('products', { ...PUB, limit: 1000 });
+  const cats = await categories(); const prods = (await api.select('products', { ...PUB, limit: 1000 })).filter((p) => p.availability === 'in_stock');
   main().innerHTML = `<div class="phead"><div class="container"><div class="crumbs"><a href="index.html">Home</a> / Categories</div><h1>Categories</h1><p class="muted" style="margin:0">Browse by what you love.</p></div></div>
   <div class="container sec"><a class="promo-wide" href="#cat-grid" style="margin-bottom:18px"><picture><source srcset="assets/banners/categories-suraj.webp" type="image/webp"><img src="assets/banners/categories-suraj.jpg" alt="Discover your next favourite" width="1080" height="691"></picture></a><div class="grid g2" id="cat-grid">${cats.map((c) => `<a class="banner-card" href="products.html?category=${encodeURIComponent(c.slug)}" style="aspect-ratio:12/5"><img loading="lazy" src="${esc(media(c.banner_url) || 'assets/banners/promo.svg')}" alt="${esc(c.name)}"><span class="tag dark" style="position:absolute;right:12px;bottom:12px">${prods.filter((p) => p.category_id === c.id).length} products</span></a>`).join('') || '<p class="muted">No categories yet.</p>'}</div></div>`;
 }
