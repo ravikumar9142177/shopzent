@@ -2,10 +2,12 @@
 // ALLOWED_ORIGINS = comma-separated exact origins, e.g. "https://shopzent.in,https://www.shopzent.in,https://username.github.io"
 // Requests from any other browser origin get no CORS headers (the browser blocks them) and preflights get 403.
 
-const allowedOrigins: string[] = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
+const configuredOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
   .split(",")
   .map((o) => o.trim().replace(/\/+$/, ""))
   .filter((o) => o.length > 0);
+// Exact first-party origins are safe defaults; additional domains must be explicitly configured.
+const allowedOrigins: string[] = [...new Set(["https://shopzent.shop", "https://www.shopzent.shop", ...configuredOrigins])];
 
 export function isOriginAllowed(origin: string | null): boolean {
   if (!origin) return false;

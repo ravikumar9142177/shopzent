@@ -115,7 +115,7 @@ export async function home() {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (hold || document.hidden) return; i = (i + 1) % dots.length; go(i); }, 4000); } }
   $('#h-cats').innerHTML = cats.map((c) => `<a class="cat" href="products.html?category=${encodeURIComponent(c.slug)}"><span class="ic" aria-hidden="true">${/^https?:|\//.test(c.icon || '') ? `<img loading="lazy" decoding="async" src="${esc(media(c.icon))}" alt="">` : esc(c.icon || '🛍️')}</span>${esc(c.name)}</a>`).join('') || '<p class="muted">Categories will appear here.</p>';
   $('#h-coll').innerHTML = cats.slice(0, 3).map((c) => `<a class="banner-card" href="products.html?category=${encodeURIComponent(c.slug)}"><img loading="lazy" src="${esc(media(c.banner_url) || 'assets/banners/promo.svg')}" alt="${esc(c.name)} collection"></a>`).join('');
-  const all = await api.select('products', { ...PUB, order: { col: 'created_at', asc: false }, limit: 200 });
+  const all = (await api.select('products', { ...PUB, order: { col: 'created_at', asc: false }, limit: 200 })).filter((p) => p.availability === 'in_stock');
   const shuf = (a) => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
   const pick = (f, n = 8) => shuf(all.filter(f)).slice(0, n);
   await renderProducts($('#h-trending'), pick((p) => p.is_trending), 'Trending products will appear here.');
@@ -157,6 +157,53 @@ document.addEventListener('click', async (e) => { const v = e.target.closest('[d
   modal(`<div class="row between"><h3 style="margin:0">${esc(row.title)}</h3><button class="btn ghost sm" data-close aria-label="Close">✕</button></div><div style="margin:12px 0">${emb || `<div class="alert warn">This is a sample video entry — no video has been added yet. The admin can add a YouTube/Vimeo link or upload an MP4 in Admin → Videos.</div>`}</div><p class="muted">${esc(row.description || '')}</p>`, { wide: true }); });
 
 // ---------- listing pages ----------
+// Typo-tolerant catalogue search: exact words, prefixes, shopping synonyms and small spelling errors.
+const SEARCH_ALIASES = {
+  shirt: ['shirts', 'tshirt', 't-shirts', 't-shirt', 'tee', 'tees'],
+  tshirt: ['t-shirt', 't-shirts', 'shirt', 'shirts', 'tee'],
+  jeans: ['jean', 'denim', 'trousers', 'pants'],
+  shoes: ['shoe', 'footwear', 'sneakers'],
+  kurta: ['kurtas', 'kurti', 'kurtis'],
+  kurti: ['kurta', 'kurtas', 'kurtis'],
+  mobile: ['phone', 'smartphone', 'mobiles'],
+  phone: ['mobile', 'smartphone', 'mobiles'],
+  earbuds: ['earbud', 'earphones', 'earphone', 'headphones'],
+  earphones: ['earphone', 'earbuds', 'headphones'],
+  watch: ['watches', 'smartwatch'],
+};
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function productSearchScore(p, query) {
+  const fields = [p.name, p.description, p._brand, p._cat?.name, p._cat?.description, p.product_code, p.tags]
+    .filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const words = fields.split(/\s+/).filter(Boolean);
+  const terms = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!terms.length) return 0;
+  let total = 0;
+  for (const term of terms) {
+    const aliases = SEARCH_ALIASES[term] || [];
+    let best = 0;
+    for (const word of words) {
+      if (word === term || aliases.includes(word)) best = Math.max(best, 10);
+      else if (word.startsWith(term) || (term.startsWith(word) && word.length >= 3)) best = Math.max(best, 7);
+      else if (aliases.some((x) => word.startsWith(x) || x.startsWith(word))) best = Math.max(best, 6);
+      else if (term.length >= 4 && editDistance(word, term) <= (term.length >= 7 ? 2 : 1)) best = Math.max(best, 5);
+      else if (word.includes(term) || (term.length >= 4 && term.includes(word) && word.length >= 4)) best = Math.max(best, 3);
+    }
+    if (!best) return 0;
+    total += best;
+  }
+  return total;
+}
+
 export async function listing(kind) {
   const titles = { products: ['All products', 'Everything on SHOPZENT — direct purchases and Amazon / Flipkart picks.'], trending: ['Trending products', 'What shoppers are checking out right now.'], deals: ['Best deals', 'Products with active discounts, updated by our team.'], featured: ['Featured products', 'Our editors\' handpicked favourites.'] };
   const [t, sub] = titles[kind];
@@ -170,23 +217,33 @@ export async function listing(kind) {
   <div class="toolbar" role="group" aria-label="Filters"><select id="f-cat" aria-label="Category"><option value="">All categories</option>${cats.map((c) => `<option value="${esc(c.slug)}" ${c.slug === cs ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
     <select id="f-brand" aria-label="Brand"><option value="">All brands</option>${brs.map((b) => `<option value="${esc(b.slug)}" ${b.slug === bs ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
     <select id="f-type" aria-label="Type"><option value="">Direct + affiliate</option><option value="direct">SHOPZENT direct</option><option value="affiliate">Amazon / Flipkart</option></select>
-    <select id="f-sort" aria-label="Sort"><option value="new">Newest</option><option value="popular">Popular</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="discount">Biggest discount</option></select>
-    <label class="chip"><input type="checkbox" id="f-stock"> In stock</label></div>
+    <select id="f-sort" aria-label="Sort"><option value="recommended">Recommended</option><option value="new">Newest</option><option value="popular">Popular</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="discount">Biggest discount</option></select>
+    <label class="chip"><input type="checkbox" id="f-stock" checked disabled> In-stock products only</label></div>
   <p class="small muted" id="count" aria-live="polite"></p><div class="grid" id="list">${skeletonCards(8)}</div><div class="center" style="margin:20px 0"><button class="btn sec" id="more" hidden>Load more</button></div></div>`;
   if (kind === 'products') adSlot($('#ad-top'), 'products_top'); else adSlot($('#ad-top'), 'sidebar');
-  if (param('sort')) $('#f-sort').value = param('sort');
+  if (param('sort')) $('#f-sort').value = param('sort'); else $('#f-sort').value = 'recommended';
+  $('#f-stock').checked = true; $('#f-stock').disabled = true;
   if (param('type') === 'direct') { $('#f-type').value = 'direct'; const h = $('.phead h1'); if (h && kind === 'products' && !cat && !br && !q) h.textContent = 'SHOPZENT Products'; }
   let all = [], shown = 24;
   const filters = { ...PUB, order: { col: 'created_at', asc: false }, limit: 500 };
   if (kind === 'trending') filters.eq = { ...filters.eq, is_trending: true }; if (kind === 'deals') filters.eq = { ...filters.eq, is_deal: true }; if (kind === 'featured') filters.eq = { ...filters.eq, is_featured: true };
-  if (q) filters.search = { text: q, cols: ['name', 'description'] };
   try { all = await api.select('products', filters); } catch (e) { $('#list').innerHTML = '<p class="err">Could not load products.</p>'; return; }
   await decorate(all);
-  const draw = async () => { const fc = $('#f-cat').value, fb = $('#f-brand').value, ft = $('#f-type').value, so = $('#f-sort').value, st = $('#f-stock').checked;
+  // Keep a fresh, stable ordering for this visit so repeated catalogue refreshes show different products.
+  const rotationRank = new Map(all.map((p) => [p.id, Math.random()]));
+  const draw = async () => {
+    const fc = $('#f-cat').value, fb = $('#f-brand').value, ft = $('#f-type').value, so = $('#f-sort').value, st = $('#f-stock').checked;
     let r = all.filter((p) => (!pmax || (p.price != null && p.price <= pmax && p.price >= pmin)) && (!fc || p._cat?.slug === fc) && (!fb || brs.find((b) => b.id === p.brand_id)?.slug === fb) && (!ft || p.purchase_type === ft) && (!st || p.availability === 'in_stock'));
-    if (q && !r.length) { const ql = q.toLowerCase(); r = all.filter((p) => (p._brand || '').toLowerCase().includes(ql) || (p._cat?.name || '').toLowerCase().includes(ql)); }
-    const pr = (p) => p.price ?? Infinity; const disc = (p) => p.original_price && p.price ? (p.original_price - p.price) / p.original_price : 0;
-    r.sort({ new: (a, b) => (b.created_at > a.created_at ? 1 : -1), popular: (a, b) => b.view_count - a.view_count || b.is_popular - a.is_popular, price_asc: (a, b) => pr(a) - pr(b), price_desc: (a, b) => (b.price ?? -1) - (a.price ?? -1), discount: (a, b) => disc(b) - disc(a) }[so]);
+    const scores = new Map();
+    if (q) {
+      r.forEach((p) => scores.set(p.id, productSearchScore(p, q)));
+      r = r.filter((p) => scores.get(p.id) > 0);
+      r.sort((a, b) => scores.get(b.id) - scores.get(a.id) || (b.view_count || 0) - (a.view_count || 0));
+    } else {
+      const pr = (p) => p.price ?? Infinity;
+      const disc = (p) => p.original_price && p.price ? (p.original_price - p.price) / p.original_price : 0;
+      r.sort({ new: (a, b) => (b.created_at > a.created_at ? 1 : -1), popular: (a, b) => b.view_count - a.view_count || b.is_popular - a.is_popular, recommended: (a, b) => rotationRank.get(a.id) - rotationRank.get(b.id), price_asc: (a, b) => pr(a) - pr(b), price_desc: (a, b) => (b.price ?? -1) - (a.price ?? -1), discount: (a, b) => disc(b) - disc(a) }[so]);
+    }
     $('#count').textContent = `${r.length} product${r.length === 1 ? '' : 's'}`; const w = await wishlistIds();
     $('#list').innerHTML = r.length ? r.slice(0, shown).map((p) => productCard(p, w)).join('') : `<div class="empty" style="grid-column:1/-1"><img src="assets/img/empty.svg" alt=""><p>No products match. Try another filter or search.</p></div>`;
     $('#more').hidden = r.length <= shown; };
@@ -202,7 +259,7 @@ export async function product() {
   captureRef(p); const shc = await shareContext(p); const savedNow = w.has(p.id);
   document.title = `${p.seo_title || p.name} | SHOPZENT`; const md = $('meta[name=description]'); if (md) md.content = (p.seo_description || p.description || '').slice(0, 160);
   const imgs = (p.images || []).map(media).filter(Boolean); if (!imgs.length) imgs.push('assets/img/placeholder.svg');
-  const aff = p.purchase_type === 'affiliate'; const hasLink = !aff || !!p.affiliate_url; const noPrice = p.price == null || p.price === ''; const ask = waLink(s.contact?.whatsapp, `Hi SHOPZENT, please share the price of ${p.name} (${p.product_code || ''})`); const oos = p.availability === 'out_of_stock' || p.availability === 'discontinued';
+  const aff = p.purchase_type === 'affiliate'; const hasLink = !aff || !!p.affiliate_url; const noPrice = p.price == null || p.price === ''; const ask = waLink(s.contact?.whatsapp, `Hi SHOPZENT, please share the price of ${p.name} (${p.product_code || ''})`); const oos = p.availability === 'out_of_stock' || p.availability === 'discontinued' || (p.stock_qty != null && Number(p.stock_qty) < Number(p.min_order_qty || 1));
   const specs = Object.entries(p.specs || {}).filter(([k]) => k);
   const disc = p.original_price && p.price && p.original_price > p.price ? Math.round((p.original_price - p.price) / p.original_price * 100) : 0;
   // sizes (fashion): size chips; out-of-stock sizes greyed; a size is required before cart / buy
@@ -217,8 +274,8 @@ export async function product() {
     ${aff && p.price != null ? `<p class="tiny muted">Price ${p.price_verified_at ? 'last checked on ' + fmtDate(p.price_verified_at, false) : 'may have changed'} — the final price is the one shown on ${esc(mktName(p.marketplace))}.</p>` : ''}
     ${!aff && p.product_discount_percent > 0 ? `<p class="small" style="color:var(--ok);font-weight:600">Extra ${Number(p.product_discount_percent)}% product discount applied at checkout</p>` : ''}
     ${p.offer_expires_at ? `<p class="small"><span class="tag orange">Offer ends ${fmtDate(p.offer_expires_at)}</span></p>` : ''}
-    <p class="small"><b>Availability:</b> ${({ in_stock: '<span style="color:var(--ok)">In stock</span>', out_of_stock: '<span style="color:var(--bad)">Out of stock</span>', preorder: 'Pre-order', discontinued: 'Discontinued' })[p.availability] || ''} ${!aff && !noPrice && p.coupon_eligibility !== 'no' ? ' · <span class="tag green">Coupons accepted</span>' : ''}</p>
-    ${sizeBlock}${(!aff && !noPrice && !oos) ? `<div class="qsum card pad" id="qsum" style="margin:12px 0" aria-live="polite"></div>` : ''}<div class="sticky-buy">${aff && hasLink ? `<button class="btn block" data-aff="${esc(p.id)}">Buy on ${esc(mktName(p.marketplace))} ${IC.ext}</button>` : (aff || noPrice) ? `<a class="btn block" href="${esc(ask)}" target="_blank" rel="noopener">Ask price on WhatsApp</a>` : oos ? '<button class="btn block" disabled>Out of stock</button>' : `<div class="qty" role="group" aria-label="Quantity"><button id="qminus" aria-label="Less">−</button><input id="qty" value="1" inputmode="numeric" aria-label="Quantity"><button id="qplus" aria-label="More">+</button></div><button class="btn grow" id="add">Add to cart</button><button class="btn dark" id="buy">Buy now</button>`}
+    <p class="small"><b>Availability:</b> ${({ in_stock: '<span style="color:var(--ok)">In stock</span>', out_of_stock: '<span style="color:var(--bad)">Out of stock</span>', preorder: 'Pre-order', discontinued: 'Discontinued' })[p.availability] || ''} ${Number(p.min_order_qty || 1) > 1 ? ' · Minimum order: ' + Number(p.min_order_qty) + ' units' : ''} ${!aff && !noPrice && p.coupon_eligibility !== 'no' ? ' · <span class="tag green">Coupons accepted</span>' : ''}</p>
+    ${sizeBlock}${(!aff && !noPrice && !oos) ? `<div class="qsum card pad" id="qsum" style="margin:12px 0" aria-live="polite"></div>` : ''}<div class="sticky-buy">${aff && hasLink ? `<button class="btn block" data-aff="${esc(p.id)}">Buy on ${esc(mktName(p.marketplace))} ${IC.ext}</button>` : (aff || noPrice) ? `<a class="btn block" href="${esc(ask)}" target="_blank" rel="noopener">Ask price on WhatsApp</a>` : oos ? '<button class="btn block" disabled>Out of stock</button>' : `<div class="qty" role="group" aria-label="Quantity"><button id="qminus" aria-label="Less">−</button><input id="qty" value="${Math.max(1, Number(p.min_order_qty || 1))}" inputmode="numeric" aria-label="Quantity"><button id="qplus" aria-label="More">+</button></div><button class="btn grow" id="add">Add to cart</button><button class="btn dark" id="buy">Buy now</button>`}
       <button class="icon-btn wish ${w.has(p.id) ? 'on' : ''}" data-wish="${esc(p.id)}" aria-label="Wishlist" style="border:1.5px solid var(--line);border-radius:50%">${w.has(p.id) ? IC.heartF : IC.heart}</button></div>
     ${shareBlockHtml(p, shc, savedNow)}${aff && !hasLink ? '' : aff ? `<div class="alert" style="margin-top:10px">This is an affiliate product. You will buy it on ${esc(mktName(p.marketplace))}; the order, payment, delivery and returns are handled by ${esc(mktName(p.marketplace))}, not SHOPZENT. We may earn a small commission at no extra cost to you.</div>`
       : `<div class="card pad" style="margin-top:12px;font-size:.86rem"><div>🚚 ${esc(s.delivery?.estimate_text || 'Delivery estimate shown at checkout.')}</div><div style="margin-top:6px">↩️ ${esc(s.return_policy?.summary || '')} <a href="refund-policy.html">Policy</a></div><div style="margin-top:6px">💳 Pay by UPI. Your order is confirmed after our team verifies the payment.</div><div style="margin-top:6px">🏷️ Sold by ${esc(s.seller?.name || 'SHOPZENT')}</div></div>`}
@@ -233,10 +290,11 @@ export async function product() {
     const w = $('#g-wrap'); let sx = null; w?.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true }); w?.addEventListener('touchend', (e) => { if (sx === null || list.length < 2) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 40) { setG(gi + (dx < 0 ? 1 : -1)); w._sw = Date.now(); } }, { passive: true });
     w?.addEventListener('click', (e) => { if (e.target.closest('.g-nav') || Date.now() - (w._sw || 0) < 400) return; const ov = document.createElement('div'); ov.className = 'g-lightbox'; ov.innerHTML = '<button type="button" class="g-x" aria-label="Close">✕</button><img alt="">'; ov.querySelector('img').src = list[gi]; ov.addEventListener('click', () => ov.remove()); document.body.appendChild(ov); }); }
   const qcap = () => (p.stock_qty !== null && p.stock_qty !== undefined && Number(p.stock_qty) >= 0) ? Math.max(1, Math.min(20, Number(p.stock_qty))) : 20;
-  const qv = () => Math.max(1, Math.min(qcap(), parseInt($('#qty')?.value) || 1));
+  const qmin = Math.max(1, Number(p.min_order_qty || 1));
+  const qv = () => Math.max(qmin, Math.min(qcap(), parseInt($('#qty')?.value) || qmin));
   const updSum = () => { const box = $('#qsum'); if (!box) return; const q = qv(); const unit = Number(p.price) || 0; const sub = unit * q; const was = p.original_price && p.original_price > p.price ? Number(p.original_price) * q : null;
     box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><b>${esc(p.name)}</b><div class="small muted">${inr(unit)} each${disc ? ` · <span style="color:var(--ok)">${disc}% off</span>` : ''}</div></div><div style="text-align:right"><div class="small muted">Quantity</div><b>${q}</b></div></div><div class="ln total" style="display:flex;justify-content:space-between;margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>Subtotal (${q} × ${inr(unit)})</span><b>${inr(sub)}</b></div>${was ? `<div class="tiny muted" style="text-align:right">Aap ${inr(was - sub)} bacha rahe ho</div>` : ''}${p.stock_qty !== null && p.stock_qty !== undefined ? `<div class="tiny muted">Stock: ${Number(p.stock_qty)} available${Number(p.stock_qty) <= 20 ? ' — isse zyada order nahi ho sakta' : ''}</div>` : ''}<div class="tiny muted">Order ke liye ye quantity cart mein jayegi; final total checkout par server calculate karta hai.</div>`; };
-  $('#qminus')?.addEventListener('click', () => { $('#qty').value = Math.max(1, qv() - 1); updSum(); }); $('#qplus')?.addEventListener('click', () => { $('#qty').value = Math.min(qcap(), qv() + 1); updSum(); }); $('#qty')?.addEventListener('change', () => { $('#qty').value = qv(); updSum(); }); $('#qty')?.addEventListener('input', updSum); updSum();
+  $('#qminus')?.addEventListener('click', () => { $('#qty').value = Math.max(qmin, qv() - 1); updSum(); }); $('#qplus')?.addEventListener('click', () => { $('#qty').value = Math.min(qcap(), qv() + 1); updSum(); }); $('#qty')?.addEventListener('change', () => { $('#qty').value = qv(); updSum(); }); $('#qty')?.addEventListener('input', updSum); updSum();
   let chosenSize = '';
   main().querySelectorAll('.size-chip').forEach((b) => b.addEventListener('click', () => { chosenSize = b.dataset.size; main().querySelectorAll('.size-chip').forEach((x) => x.classList.toggle('on', x === b)); const m = $('#size-msg'); if (m) m.textContent = 'Size chuna: ' + chosenSize; }));
   const needSize = () => { if (sizesOn && !chosenSize) { toast('Pehle size chuniye 👕 (please pick a size first)', 'bad'); $('#size-msg')?.scrollIntoView({ block: 'center' }); return true; } return false; };
@@ -250,7 +308,7 @@ export async function product() {
   if (!aff && !noPrice && !p.is_sample) { const ld = document.createElement('script'); ld.type = 'application/ld+json'; ld.textContent = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: p.name, image: imgs.filter((u) => /^https:/.test(u)), sku: p.product_code, offers: { '@type': 'Offer', priceCurrency: 'INR', price: String(p.price), availability: p.availability === 'in_stock' ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' } }); document.head.appendChild(ld); }
 }
 export async function categoriesPage() {
-  const cats = await categories(); const prods = await api.select('products', { ...PUB, limit: 1000 });
+  const cats = await categories(); const prods = (await api.select('products', { ...PUB, limit: 1000 })).filter((p) => p.availability === 'in_stock');
   main().innerHTML = `<div class="phead"><div class="container"><div class="crumbs"><a href="index.html">Home</a> / Categories</div><h1>Categories</h1><p class="muted" style="margin:0">Browse by what you love.</p></div></div>
   <div class="container sec"><a class="promo-wide" href="#cat-grid" style="margin-bottom:18px"><picture><source srcset="assets/banners/categories-suraj.webp" type="image/webp"><img src="assets/banners/categories-suraj.jpg" alt="Discover your next favourite" width="1080" height="691"></picture></a><div class="grid g2" id="cat-grid">${cats.map((c) => `<a class="banner-card" href="products.html?category=${encodeURIComponent(c.slug)}" style="aspect-ratio:12/5"><img loading="lazy" src="${esc(media(c.banner_url) || 'assets/banners/promo.svg')}" alt="${esc(c.name)}"><span class="tag dark" style="position:absolute;right:12px;bottom:12px">${prods.filter((p) => p.category_id === c.id).length} products</span></a>`).join('') || '<p class="muted">No categories yet.</p>'}</div></div>`;
 }

@@ -3,9 +3,9 @@
    NEVER put the service_role key here. Leaving both empty runs the site in PREVIEW (demo) mode,
    where all data lives only in this browser and nothing is real. */
 window.SHOPZENT_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
-  SITE_URL: "",              // e.g. "https://www.yourdomain.in" (used for canonical links & auth redirects). Empty = current origin.
+  SUPABASE_URL: "https://jcrnrztfuqleawgtalng.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_E4JQhJqBHzAIeMgRsCETbA_4CGp_lYC",
+  SITE_URL: "https://shopzent.shop",              // e.g. "https://www.yourdomain.in" (used for canonical links & auth redirects). Empty = current origin.
   USE_LOGIN_GUARD: true,
   GOOGLE_LOGIN: true,        // show "Continue with Google" on the admin login (enable the Google provider in Supabase first — SETUP.md)     // use the login-guard Edge Function (rate limit + captcha) when it is deployed
   CAPTCHA_SITE_KEY: "",      // optional Cloudflare Turnstile site key (public)
