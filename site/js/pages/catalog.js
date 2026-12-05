@@ -157,6 +157,53 @@ document.addEventListener('click', async (e) => { const v = e.target.closest('[d
   modal(`<div class="row between"><h3 style="margin:0">${esc(row.title)}</h3><button class="btn ghost sm" data-close aria-label="Close">✕</button></div><div style="margin:12px 0">${emb || `<div class="alert warn">This is a sample video entry — no video has been added yet. The admin can add a YouTube/Vimeo link or upload an MP4 in Admin → Videos.</div>`}</div><p class="muted">${esc(row.description || '')}</p>`, { wide: true }); });
 
 // ---------- listing pages ----------
+// Typo-tolerant catalogue search: exact words, prefixes, shopping synonyms and small spelling errors.
+const SEARCH_ALIASES = {
+  shirt: ['shirts', 'tshirt', 't-shirts', 't-shirt', 'tee', 'tees'],
+  tshirt: ['t-shirt', 't-shirts', 'shirt', 'shirts', 'tee'],
+  jeans: ['jean', 'denim', 'trousers', 'pants'],
+  shoes: ['shoe', 'footwear', 'sneakers'],
+  kurta: ['kurtas', 'kurti', 'kurtis'],
+  kurti: ['kurta', 'kurtas', 'kurtis'],
+  mobile: ['phone', 'smartphone', 'mobiles'],
+  phone: ['mobile', 'smartphone', 'mobiles'],
+  earbuds: ['earbud', 'earphones', 'earphone', 'headphones'],
+  earphones: ['earphone', 'earbuds', 'headphones'],
+  watch: ['watches', 'smartwatch'],
+};
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function productSearchScore(p, query) {
+  const fields = [p.name, p.description, p._brand, p._cat?.name, p._cat?.description, p.product_code, p.tags]
+    .filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const words = fields.split(/\s+/).filter(Boolean);
+  const terms = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!terms.length) return 0;
+  let total = 0;
+  for (const term of terms) {
+    const aliases = SEARCH_ALIASES[term] || [];
+    let best = 0;
+    for (const word of words) {
+      if (word === term || aliases.includes(word)) best = Math.max(best, 10);
+      else if (word.startsWith(term) || (term.startsWith(word) && word.length >= 3)) best = Math.max(best, 7);
+      else if (aliases.some((x) => word.startsWith(x) || x.startsWith(word))) best = Math.max(best, 6);
+      else if (term.length >= 4 && editDistance(word, term) <= (term.length >= 7 ? 2 : 1)) best = Math.max(best, 5);
+      else if (word.includes(term) || (term.length >= 4 && term.includes(word) && word.length >= 4)) best = Math.max(best, 3);
+    }
+    if (!best) return 0;
+    total += best;
+  }
+  return total;
+}
+
 export async function listing(kind) {
   const titles = { products: ['All products', 'Everything on SHOPZENT — direct purchases and Amazon / Flipkart picks.'], trending: ['Trending products', 'What shoppers are checking out right now.'], deals: ['Best deals', 'Products with active discounts, updated by our team.'], featured: ['Featured products', 'Our editors\' handpicked favourites.'] };
   const [t, sub] = titles[kind];
@@ -170,23 +217,32 @@ export async function listing(kind) {
   <div class="toolbar" role="group" aria-label="Filters"><select id="f-cat" aria-label="Category"><option value="">All categories</option>${cats.map((c) => `<option value="${esc(c.slug)}" ${c.slug === cs ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
     <select id="f-brand" aria-label="Brand"><option value="">All brands</option>${brs.map((b) => `<option value="${esc(b.slug)}" ${b.slug === bs ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
     <select id="f-type" aria-label="Type"><option value="">Direct + affiliate</option><option value="direct">SHOPZENT direct</option><option value="affiliate">Amazon / Flipkart</option></select>
-    <select id="f-sort" aria-label="Sort"><option value="new">Newest</option><option value="popular">Popular</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="discount">Biggest discount</option></select>
+    <select id="f-sort" aria-label="Sort"><option value="recommended">Recommended</option><option value="new">Newest</option><option value="popular">Popular</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="discount">Biggest discount</option></select>
     <label class="chip"><input type="checkbox" id="f-stock"> In stock</label></div>
   <p class="small muted" id="count" aria-live="polite"></p><div class="grid" id="list">${skeletonCards(8)}</div><div class="center" style="margin:20px 0"><button class="btn sec" id="more" hidden>Load more</button></div></div>`;
   if (kind === 'products') adSlot($('#ad-top'), 'products_top'); else adSlot($('#ad-top'), 'sidebar');
-  if (param('sort')) $('#f-sort').value = param('sort');
+  if (param('sort')) $('#f-sort').value = param('sort'); else $('#f-sort').value = 'recommended';
   if (param('type') === 'direct') { $('#f-type').value = 'direct'; const h = $('.phead h1'); if (h && kind === 'products' && !cat && !br && !q) h.textContent = 'SHOPZENT Products'; }
   let all = [], shown = 24;
   const filters = { ...PUB, order: { col: 'created_at', asc: false }, limit: 500 };
   if (kind === 'trending') filters.eq = { ...filters.eq, is_trending: true }; if (kind === 'deals') filters.eq = { ...filters.eq, is_deal: true }; if (kind === 'featured') filters.eq = { ...filters.eq, is_featured: true };
-  if (q) filters.search = { text: q, cols: ['name', 'description'] };
   try { all = await api.select('products', filters); } catch (e) { $('#list').innerHTML = '<p class="err">Could not load products.</p>'; return; }
   await decorate(all);
-  const draw = async () => { const fc = $('#f-cat').value, fb = $('#f-brand').value, ft = $('#f-type').value, so = $('#f-sort').value, st = $('#f-stock').checked;
+  // Keep a fresh, stable ordering for this visit so repeated catalogue refreshes show different products.
+  const rotationRank = new Map(all.map((p) => [p.id, Math.random()]));
+  const draw = async () => {
+    const fc = $('#f-cat').value, fb = $('#f-brand').value, ft = $('#f-type').value, so = $('#f-sort').value, st = $('#f-stock').checked;
     let r = all.filter((p) => (!pmax || (p.price != null && p.price <= pmax && p.price >= pmin)) && (!fc || p._cat?.slug === fc) && (!fb || brs.find((b) => b.id === p.brand_id)?.slug === fb) && (!ft || p.purchase_type === ft) && (!st || p.availability === 'in_stock'));
-    if (q && !r.length) { const ql = q.toLowerCase(); r = all.filter((p) => (p._brand || '').toLowerCase().includes(ql) || (p._cat?.name || '').toLowerCase().includes(ql)); }
-    const pr = (p) => p.price ?? Infinity; const disc = (p) => p.original_price && p.price ? (p.original_price - p.price) / p.original_price : 0;
-    r.sort({ new: (a, b) => (b.created_at > a.created_at ? 1 : -1), popular: (a, b) => b.view_count - a.view_count || b.is_popular - a.is_popular, price_asc: (a, b) => pr(a) - pr(b), price_desc: (a, b) => (b.price ?? -1) - (a.price ?? -1), discount: (a, b) => disc(b) - disc(a) }[so]);
+    const scores = new Map();
+    if (q) {
+      r.forEach((p) => scores.set(p.id, productSearchScore(p, q)));
+      r = r.filter((p) => scores.get(p.id) > 0);
+      r.sort((a, b) => scores.get(b.id) - scores.get(a.id) || (b.view_count || 0) - (a.view_count || 0));
+    } else {
+      const pr = (p) => p.price ?? Infinity;
+      const disc = (p) => p.original_price && p.price ? (p.original_price - p.price) / p.original_price : 0;
+      r.sort({ new: (a, b) => (b.created_at > a.created_at ? 1 : -1), popular: (a, b) => b.view_count - a.view_count || b.is_popular - a.is_popular, recommended: (a, b) => rotationRank.get(a.id) - rotationRank.get(b.id), price_asc: (a, b) => pr(a) - pr(b), price_desc: (a, b) => (b.price ?? -1) - (a.price ?? -1), discount: (a, b) => disc(b) - disc(a) }[so]);
+    }
     $('#count').textContent = `${r.length} product${r.length === 1 ? '' : 's'}`; const w = await wishlistIds();
     $('#list').innerHTML = r.length ? r.slice(0, shown).map((p) => productCard(p, w)).join('') : `<div class="empty" style="grid-column:1/-1"><img src="assets/img/empty.svg" alt=""><p>No products match. Try another filter or search.</p></div>`;
     $('#more').hidden = r.length <= shown; };
