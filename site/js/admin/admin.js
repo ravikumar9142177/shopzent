@@ -207,7 +207,11 @@ M.dashboard = async () => {
   <div class="grid g2" style="margin-top:16px"><div class="card pad" id="notifications"><h3>Notifications</h3>${notes.slice(0, 12).map((n) => `<div style="padding:8px 0;border-bottom:1px solid var(--line)" class="small ${n.read_at ? 'muted' : ''}"><b>${esc(n.title)}</b> — ${esc(n.body)}<div class="tiny muted">${fmtDate(n.created_at)} ${n.read_at ? '' : `<a href="#" data-nr="${esc(n.id)}">mark read</a>`} ${n.link ? `· <a href="${esc(safeUrl(n.link))}">open</a>` : ''}</div></div>`).join('') || '<p class="muted small">No notifications.</p>'}</div>
   <div class="card pad"><h3>Recent activity</h3>${(s.recent || []).map((a) => `<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)"><code class="tiny">${esc(a.action)}</code> ${esc(a.entity || '')} <span class="tiny muted">· ${esc(a.actor_role || '')} · ${fmtDate(a.created_at)}</span></div>`).join('') || '<p class="muted small">No activity yet.</p>'}</div></div>
   <div class="card pad" style="margin-top:16px"><h3>Coins (internal loyalty points — not money)</h3><p class="small">Issued: <b>${num(s.coins_issued)}</b> · Available in treasury: <b>${num(s.coins_available)}</b> · <a href="coins.html">Manage coins →</a></p></div>`;
-  if (!DEMO) { const kp = main().querySelector('.kpis'); if (kp) await siteCard(kp); }
+  if (!DEMO) {
+    const demo = await api.rpc('admin_demo_stats').catch(() => null);
+    if (demo) main().insertAdjacentHTML('beforeend', `<div class="card pad" style="margin-top:16px;border:1px dashed var(--line)"><div class="row between"><h3 style="margin:0">Demo analytics · separate data</h3><span class="tag gray">NOT REAL SALES</span></div><p class="small muted">Ye sample records hain. Inhe real customers, verified reviews, sales ya revenue mein count nahi kiya jata.</p><div class="kpis">${k(num(demo.demo_users), 'Demo users')}${k(num(demo.demo_orders), 'Demo orders')}${k(num(demo.demo_delivered_orders), 'Demo delivered orders')}${k(inr(demo.demo_delivered_amount), 'Demo delivered amount')}${k(num(demo.demo_reviews), 'Demo reviews')}</div></div>`);
+    const kp = main().querySelector('.kpis'); if (kp) await siteCard(kp);
+  }
   $$('[data-nr]').forEach((a) => a.onclick = async (e) => { e.preventDefault(); await api.rpc('mark_notification_read', { p_id: a.dataset.nr }).catch(() => {}); a.closest('div').parentElement.classList.add('muted'); a.remove(); });
 };
 // ----- orders -----
