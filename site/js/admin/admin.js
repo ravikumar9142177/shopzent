@@ -657,27 +657,57 @@ M.visitors = async () => {
     <div class="card pad" style="margin-top:14px"><h3 style="margin-top:0">Chune hue din: ${esc(String(c.from))} se ${esc(String(c.to))}</h3><div class="kpis"><div class="kpi g"><b>${n(c.visitors)}</b><span>Total visitors (bina login wale bhi)</span></div><div class="kpi"><b>${n(c.visits)}</b><span>Total visits</span></div><div class="kpi"><b>${n(c.logged_visitors)}</b><span>Login wale visitors</span></div><div class="kpi"><b>${n(c.anon_visitors)}</b><span>Bina login wale</span></div><div class="kpi"><b>${n(c.registered_new)}</b><span>In dino me naye register</span></div></div></div>
     <div class="card pad" style="margin-top:14px"><h3 style="margin-top:0">Aaj / 7 / 30 / 90 din</h3><div style="overflow:auto"><table class="tbl" style="width:100%"><thead><tr><th>Period</th><th>Visitors</th><th>Visits</th><th>Login wale</th><th>Bina login</th><th>Naye register</th><th>APK se</th></tr></thead><tbody>${[1, 7, 30, 90].map(row).join('')}</tbody></table></div>
     <p class="tiny muted" style="margin:8px 0 0">Visitor = ek phone/browser (din me ek hi baar ginta hai), login ho ya na ho. Visit = page khulna. Ginti ${s.tracking_since ? esc(String(s.tracking_since)) + ' se' : 'abhi se'} shuru hui, isse pehle ka data nahi hai.</p></div>
-    <div class="card pad" style="margin-top:14px"><h3 style="margin-top:0">Jagah ke hisaab se: Rajya → Jila → Gaon</h3><p class="tiny muted" style="margin:0 0 8px">Sirf unhi visitors ki jagah ginti hai jinhone browser ka “Allow” dabaya: ${n(gv)} / ${n(c.visitors)} visitors (${pct(gv, c.visitors)}). Percent in ${n(gv)} ka hai. Ye ginti hai, kisi ek insaan ka naam/pata/live location nahi dikhta. Border ke paas jagah thodi galat ho sakti hai.</p><div id="vplace"></div></div>
+    <div class="card pad" style="margin-top:14px"><h3 style="margin-top:0">Jagah ke hisaab se: Desh → Rajya → Jila → Gaon</h3><p class="tiny muted" style="margin:0 0 8px">Sirf unhi visitors ki jagah ginti hai jinhone browser ka “Allow” dabaya: ${n(gv)} / ${n(c.visitors)} visitors (${pct(gv, c.visitors)}). Percent in ${n(gv)} ka hai. Ye ginti hai, kisi ek insaan ka naam/pata/live location nahi dikhta. Border ke paas jagah thodi galat ho sakti hai.</p><div id="vplace"></div></div>
     <div class="card pad" style="margin-top:14px"><h3 style="margin-top:0">Roz ka graph (chune hue din, max 31)</h3>${(c.daily || []).length ? c.daily.map((x) => `<div class="row" style="gap:8px;flex-wrap:nowrap;margin:4px 0"><span class="tiny" style="width:64px">${esc(String(x.day).slice(5))}</span><div style="flex:1;background:#F1ECFE;border-radius:8px;height:18px"><div style="width:${Math.max(3, Math.round(Number(x.visits) / mx * 100))}%;background:var(--grad);height:18px;border-radius:8px"></div></div><span class="tiny" style="width:150px">${n(x.visitors)} log · ${n(x.visits)} visits</span></div>`).join('') : '<p class="muted small">Is range me data nahi.</p>'}</div>`;
   };
 
-  const placeRender = async () => { const box = main().querySelector('#vplace'); if (!box) return; let pr; try { pr = await call('admin_visit_places', { p_from: $('#vf').value || null, p_to: $('#vt').value || null }); } catch (x) { box.innerHTML = '<p class="muted small">Jagah ka data nahi aa paya.</p>'; return; }
-    const rows = pr.rows || []; let st = null, di = null;
-    const sum = (arr) => arr.reduce((t, x) => t + x.n, 0);
+  const placeRender = async () => {
+    const box = main().querySelector('#vplace'); if (!box) return;
+    let pr; try { pr = await call('admin_visit_places', { p_from: $('#vf').value || null, p_to: $('#vt').value || null }); }
+    catch (x) { box.innerHTML = '<p class="muted small">Jagah ka data nahi aa paya.</p>'; return; }
+    const rows = pr.rows || []; let country = null, st = null, di = null;
+    const sum = (arr) => arr.reduce((t, x) => t + Number(x.n || 0), 0);
+    const barRows = (list, attr, total) => list.map((r) => '<button type="button" class="vp-row" ' + attr + '="' + esc(r.name) + '"><span>' + esc(r.name) + '</span><i style="flex:1;background:#F1ECFE;border-radius:8px;height:14px;margin:0 8px"><u style="display:block;width:' + (r.n ? Math.max(2, Math.round(r.n / Math.max(1, total) * 100)) : 0) + '%;background:var(--grad);height:14px;border-radius:8px"></u></i><em>' + n(r.n) + ' · ' + pct(r.n, total) + '</em></button>').join('');
     const draw = () => {
       if (!rows.length) { box.innerHTML = '<p class="muted small">Abhi kisi ne location allow nahi ki.</p>'; return; }
-      if (st === null) { const m = {}; rows.forEach((r) => { m[r.state] = (m[r.state] || 0) + r.n; }); const list = STATES.map((nm) => ({ name: nm, n: Object.keys(m).filter((k) => norm(k) === norm(nm)).reduce((t, k) => t + m[k], 0) })); const kn = new Set(STATES.map(norm)); Object.keys(m).filter((k) => !kn.has(norm(k))).forEach((k) => list.push({ name: k, n: m[k] })); list.sort((a2, b2) => b2.n - a2.n);
-        const tot = sum(list); box.innerHTML = `<b class="small">India ke rajya (tap karo)</b>` + list.map((r) => `<button type="button" class="vp-row" data-s="${esc(r.name)}"><span>${esc(r.name)}</span><i style="flex:1;background:#F1ECFE;border-radius:8px;height:14px;margin:0 8px"><u style="display:block;width:${r.n ? Math.max(2, Math.round(r.n / Math.max(1, tot) * 100)) : 0}%;background:var(--grad);height:14px;border-radius:8px"></u></i><em>${n(r.n)} · ${pct(r.n, tot)}</em></button>`).join(''); box.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { st = b.dataset.s; di = null; draw(); }); return; }
-      const inS = rows.filter((r) => norm(r.state) === norm(st));
-      if (di === null) { const m = {}; inS.forEach((r) => { const k = r.district || '(jila pata nahi)'; m[k] = (m[k] || 0) + r.n; }); let list = Object.keys(m).map((k) => ({ name: k, n: m[k] }));
-        if (norm(st) === 'bihar') { const have = new Set(list.map((x) => norm(x.name))); BIHAR.filter((b2) => !have.has(norm(b2))).forEach((b2) => list.push({ name: b2, n: 0 })); }
-        list.sort((a2, b2) => b2.n - a2.n); const tot = sum(list); box.innerHTML = `<button type="button" class="btn sm sec" id="vp-b">← Saare rajya</button> <b>${esc(st)}</b> <span class="tag gray">${n(tot)} visitors</span><div style="margin-top:8px">` + list.map((r) => `<button type="button" class="vp-row" data-d="${esc(r.name)}"><span>${esc(r.name)}</span><i style="flex:1;background:#F1ECFE;border-radius:8px;height:14px;margin:0 8px"><u style="display:block;width:${r.n ? Math.max(2, Math.round(r.n / Math.max(1, tot) * 100)) : 0}%;background:var(--grad);height:14px;border-radius:8px"></u></i><em>${n(r.n)} · ${pct(r.n, tot)}</em></button>`).join('') + '</div>';
-        box.querySelector('#vp-b').onclick = () => { st = null; draw(); }; box.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { di = b.dataset.d; draw(); }); return; }
-      const inD = inS.filter((r) => (r.district || '(jila pata nahi)') === di); const m = {}; const last = {}; inD.forEach((r) => { const k = r.village || '(gaon pata nahi)'; m[k] = (m[k] || 0) + r.n; if (!last[k] || r.last > last[k]) last[k] = r.last; });
-      const list = Object.keys(m).map((k) => ({ name: k, n: m[k], last: last[k] })).sort((a2, b2) => b2.n - a2.n); const tot = sum(list);
-      box.innerHTML = `<button type="button" class="btn sm sec" id="vp-b">← ${esc(st)}</button> <b>${esc(di)}</b> <span class="tag gray">${n(tot)} visitors</span><div style="margin-top:8px">` + (list.length ? list.map((r) => `<div class="vp-row" style="cursor:default"><span>${esc(r.name)}</span><i style="flex:1;background:#F1ECFE;border-radius:8px;height:14px;margin:0 8px"><u style="display:block;width:${Math.max(2, Math.round(r.n / Math.max(1, tot) * 100))}%;background:var(--grad);height:14px;border-radius:8px"></u></i><em>${n(r.n)} · ${pct(r.n, tot)} · aakhri: ${esc(String(r.last || '').slice(5))}</em></div>`).join('') : '<p class="muted small">Is jile me abhi koi nahi.</p>') + '</div><p class="tiny muted">Gaon/shehar ka naam sirf naye visitors se aata hai. Ye sirf ginti hai, live location nahi.</p>';
-      box.querySelector('#vp-b').onclick = () => { di = null; draw(); }; };
-    draw(); };
+      if (country === null) {
+        const m = {}; rows.forEach((r) => { const k = r.country || '(country not recorded)'; m[k] = (m[k] || 0) + Number(r.n || 0); });
+        const list = Object.keys(m).map((name) => ({ name, n: m[name] })).sort((a, b) => b.n - a.n); const tot = sum(list);
+        box.innerHTML = '<b class="small">Countries (tap to view states)</b>' + barRows(list, 'data-country', tot);
+        box.querySelectorAll('[data-country]').forEach((b) => b.onclick = () => { country = b.dataset.country; st = null; di = null; draw(); });
+        return;
+      }
+      const inC = rows.filter((r) => norm(r.country || '(country not recorded)') === norm(country));
+      if (st === null) {
+        const m = {}; inC.forEach((r) => { const k = r.state || '(state not recorded)'; m[k] = (m[k] || 0) + Number(r.n || 0); });
+        const list = Object.keys(m).map((name) => ({ name, n: m[name] })).sort((a, b) => b.n - a.n); const tot = sum(list);
+        box.innerHTML = '<button type="button" class="btn sm sec" id="vp-c">← All countries</button> <b>' + esc(country) + '</b><div style="margin-top:8px">' + barRows(list, 'data-state', tot) + '</div>';
+        box.querySelector('#vp-c').onclick = () => { country = null; st = null; di = null; draw(); };
+        box.querySelectorAll('[data-state]').forEach((b) => b.onclick = () => { st = b.dataset.state; di = null; draw(); });
+        return;
+      }
+      const inS = inC.filter((r) => norm(r.state || '(state not recorded)') === norm(st));
+      if (di === null) {
+        const m = {}; inS.forEach((r) => { const k = r.district || '(district not recorded)'; m[k] = (m[k] || 0) + Number(r.n || 0); });
+        let list = Object.keys(m).map((name) => ({ name, n: m[name] }));
+        if (norm(st) === 'bihar') { const have = new Set(list.map((x) => norm(x.name))); BIHAR.filter((x) => !have.has(norm(x))).forEach((name) => list.push({ name, n: 0 })); }
+        list.sort((a, b) => b.n - a.n); const tot = sum(list);
+        box.innerHTML = '<button type="button" class="btn sm sec" id="vp-s">← ' + esc(country) + '</button> <b>' + esc(st) + '</b><div style="margin-top:8px">' + barRows(list, 'data-district', tot) + '</div>';
+        box.querySelector('#vp-s').onclick = () => { st = null; di = null; draw(); };
+        box.querySelectorAll('[data-district]').forEach((b) => b.onclick = () => { di = b.dataset.district; draw(); });
+        return;
+      }
+      const inD = inS.filter((r) => (r.district || '(district not recorded)') === di);
+      const m = {}, last = {};
+      inD.forEach((r) => { const k = r.village || '(town / village not recorded)'; m[k] = (m[k] || 0) + Number(r.n || 0); if (!last[k] || r.last > last[k]) last[k] = r.last; });
+      const list = Object.keys(m).map((name) => ({ name, n: m[name], last: last[name] })).sort((a, b) => b.n - a.n); const tot = sum(list);
+      box.innerHTML = '<button type="button" class="btn sm sec" id="vp-d">← ' + esc(st) + '</button> <b>' + esc(di) + '</b> <span class="tag gray">' + n(tot) + ' visitors</span><div style="margin-top:8px">' +
+        (list.length ? list.map((r) => '<div class="vp-row" style="cursor:default"><span>' + esc(r.name) + '</span><i style="flex:1;background:#F1ECFE;border-radius:8px;height:14px;margin:0 8px"><u style="display:block;width:' + Math.max(2, Math.round(r.n / Math.max(1, tot) * 100)) + '%;background:var(--grad);height:14px;border-radius:8px"></u></i><em>' + n(r.n) + ' · ' + pct(r.n, tot) + ' · last: ' + esc(String(r.last || '').slice(5)) + '</em></div>').join('') : '<p class="muted small">Is district me abhi koi nahi.</p>') +
+        '</div><p class="tiny muted">Location sirf visitor ki permission ke baad save hoti hai; exact GPS coordinates save nahi hote.</p>';
+      box.querySelector('#vp-d').onclick = () => { di = null; draw(); };
+    };
+    draw();
+  };
   const loadAll = async () => { await load(); await placeRender(); };
   $('#vg').onclick = loadAll; $$('[data-q]').forEach((b) => b.onclick = () => { $('#vf').value = ist(new Date(Date.now() - Number(b.dataset.q) * 864e5)); $('#vt').value = today; loadAll(); });
   await loadAll();
