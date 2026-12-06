@@ -1,2 +1,15 @@
 @import url("https://raw.githubusercontent.com/ravikumar9142177/shopzent/a64c47774498dd8094b006ae5a0de3f06d41010a/site/css/style.css");
 @import url("./wallet-dashboard-colors.css");
+
+/* Smart search live suggestions dropdown */
+.search-sug{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--card,#fff);color:var(--ink,#111827);border:1px solid var(--line,#e2e8f0);border-radius:14px;box-shadow:0 16px 40px rgba(15,23,42,.18);z-index:120;overflow:hidden;max-height:70vh;overflow-y:auto}
+.search-sug .sug-cats{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line,#e2e8f0);background:var(--bg,#f8fafc)}
+.search-sug .sug-chip{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--card,#fff);border:1px solid var(--line,#cbd5e1);color:var(--ink,#111827);text-decoration:none}
+.search-sug .sug-head{font-size:12px;color:var(--muted,#64748b);padding:8px 12px 4px;font-weight:600}
+.search-sug .sug-row{display:flex;align-items:center;gap:10px;padding:8px 12px;text-decoration:none;color:inherit;border-bottom:1px solid var(--line,#f1f5f9)}
+.search-sug .sug-row:hover{background:var(--bg,#f8fafc)}
+.search-sug .sug-row img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex-shrink:0;background:#f1f5f9}
+.search-sug .sug-meta{min-width:0;flex:1}
+.search-sug .sug-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search-sug .sug-sub{font-size:12px;color:var(--muted,#64748b)}
+.search-sug .sug-all{display:block;text-align:center;padding:10px;font-size:13px;font-weight:700;color:var(--pri,#0f172a);text-decoration:none;background:var(--bg,#f8fafc)}

@@ -3,6 +3,7 @@ import { api, DEMO } from '../api.js';
 import { $, $$, esc, inr, param, toast, safeUrl, debounce, sanitizeHtml, waLink, fmtDate, reveal } from '../util.js';
 import { href, media, IC, cart, settings, categories, brands, renderProducts, skeletonCards, decorate, productCard, wishlistIds, toggleWish, adSlot, openAffiliate, mktName, profile } from '../layout.js';
 import { captureRef, shareContext, shareBlockHtml, wireShare, loadReviews } from '../share.js';
+import { productSearchScore, categorySearchMatch } from '../search-smart.js';
 const main = () => $('#main');
 const PUB = { eq: { published: true } };
 
@@ -157,53 +158,6 @@ document.addEventListener('click', async (e) => { const v = e.target.closest('[d
   modal(`<div class="row between"><h3 style="margin:0">${esc(row.title)}</h3><button class="btn ghost sm" data-close aria-label="Close">✕</button></div><div style="margin:12px 0">${emb || `<div class="alert warn">This is a sample video entry — no video has been added yet. The admin can add a YouTube/Vimeo link or upload an MP4 in Admin → Videos.</div>`}</div><p class="muted">${esc(row.description || '')}</p>`, { wide: true }); });
 
 // ---------- listing pages ----------
-// Typo-tolerant catalogue search: exact words, prefixes, shopping synonyms and small spelling errors.
-const SEARCH_ALIASES = {
-  shirt: ['shirts', 'tshirt', 't-shirts', 't-shirt', 'tee', 'tees'],
-  tshirt: ['t-shirt', 't-shirts', 'shirt', 'shirts', 'tee'],
-  jeans: ['jean', 'denim', 'trousers', 'pants'],
-  shoes: ['shoe', 'footwear', 'sneakers'],
-  kurta: ['kurtas', 'kurti', 'kurtis'],
-  kurti: ['kurta', 'kurtas', 'kurtis'],
-  mobile: ['phone', 'smartphone', 'mobiles'],
-  phone: ['mobile', 'smartphone', 'mobiles'],
-  earbuds: ['earbud', 'earphones', 'earphone', 'headphones'],
-  earphones: ['earphone', 'earbuds', 'headphones'],
-  watch: ['watches', 'smartwatch'],
-};
-function editDistance(a, b) {
-  if (Math.abs(a.length - b.length) > 2) return 99;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
-  }
-  return prev[b.length];
-}
-function productSearchScore(p, query) {
-  const fields = [p.name, p.description, p._brand, p._cat?.name, p._cat?.description, p.product_code, p.tags]
-    .filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const words = fields.split(/\s+/).filter(Boolean);
-  const terms = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!terms.length) return 0;
-  let total = 0;
-  for (const term of terms) {
-    const aliases = SEARCH_ALIASES[term] || [];
-    let best = 0;
-    for (const word of words) {
-      if (word === term || aliases.includes(word)) best = Math.max(best, 10);
-      else if (word.startsWith(term) || (term.startsWith(word) && word.length >= 3)) best = Math.max(best, 7);
-      else if (aliases.some((x) => word.startsWith(x) || x.startsWith(word))) best = Math.max(best, 6);
-      else if (term.length >= 4 && editDistance(word, term) <= (term.length >= 7 ? 2 : 1)) best = Math.max(best, 5);
-      else if (word.includes(term) || (term.length >= 4 && term.includes(word) && word.length >= 4)) best = Math.max(best, 3);
-    }
-    if (!best) return 0;
-    total += best;
-  }
-  return total;
-}
-
 export async function listing(kind) {
   const titles = { products: ['All products', 'Everything on SHOPZENT — direct purchases and Amazon / Flipkart picks.'], trending: ['Trending products', 'What shoppers are checking out right now.'], deals: ['Best deals', 'Products with active discounts, updated by our team.'], featured: ['Featured products', 'Our editors\' handpicked favourites.'] };
   const [t, sub] = titles[kind];
@@ -229,23 +183,73 @@ export async function listing(kind) {
   if (kind === 'trending') filters.eq = { ...filters.eq, is_trending: true }; if (kind === 'deals') filters.eq = { ...filters.eq, is_deal: true }; if (kind === 'featured') filters.eq = { ...filters.eq, is_featured: true };
   try { all = await api.select('products', filters); } catch (e) { $('#list').innerHTML = '<p class="err">Could not load products.</p>'; return; }
   await decorate(all);
-  // Keep a fresh, stable ordering for this visit so repeated catalogue refreshes show different products.
+  // Step 3: Fresh category/page shuffle that deprioritizes recently seen products so every visit shows variety.
+  const seenKey = (catSlug) => 'sz_seen_v1_' + (catSlug || kind || 'all');
+  const getSeenSet = (catSlug) => {
+    try { return new Set(JSON.parse(localStorage.getItem(seenKey(catSlug)) || '[]')); } catch { return new Set(); }
+  };
+  const rememberTop = (catSlug, items) => {
+    try {
+      const prev = JSON.parse(localStorage.getItem(seenKey(catSlug)) || '[]');
+      const topIds = items.slice(0, 8).map((p) => p.id);
+      const merged = [...topIds, ...prev.filter((id) => !topIds.includes(id))].slice(0, 28);
+      localStorage.setItem(seenKey(catSlug), JSON.stringify(merged));
+    } catch {}
+  };
   const rotationRank = new Map(all.map((p) => [p.id, Math.random()]));
   const draw = async () => {
     const fc = $('#f-cat').value, fb = $('#f-brand').value, ft = $('#f-type').value, so = $('#f-sort').value, st = $('#f-stock').checked;
-    let r = all.filter((p) => (!pmax || (p.price != null && p.price <= pmax && p.price >= pmin)) && (!fc || p._cat?.slug === fc) && (!fb || brs.find((b) => b.id === p.brand_id)?.slug === fb) && (!ft || p.purchase_type === ft) && (!st || p.availability === 'in_stock'));
+    const inStockAll = all.filter((p) => !st || p.availability === 'in_stock');
+    let r = inStockAll.filter((p) => (!pmax || (p.price != null && p.price <= pmax && p.price >= pmin)) && (!fc || p._cat?.slug === fc) && (!fb || brs.find((b) => b.id === p.brand_id)?.slug === fb) && (!ft || p.purchase_type === ft));
     const scores = new Map();
+    let relatedFallback = [];
+    let matchedCats = [];
     if (q) {
       r.forEach((p) => scores.set(p.id, productSearchScore(p, q)));
       r = r.filter((p) => scores.get(p.id) > 0);
       r.sort((a, b) => scores.get(b.id) - scores.get(a.id) || (b.view_count || 0) - (a.view_count || 0));
+      matchedCats = categorySearchMatch(cats, q);
+      if (r.length < 4 && inStockAll.length) {
+        const pickedIds = new Set(r.map((p) => p.id));
+        const catIds = new Set(matchedCats.map((c) => c.id));
+        const fromCat = inStockAll.filter((p) => !pickedIds.has(p.id) && catIds.has(p.category_id));
+        const rest = inStockAll.filter((p) => !pickedIds.has(p.id) && !catIds.has(p.category_id))
+          .sort((a, b) => (b.view_count || 0) - (a.view_count || 0) || rotationRank.get(a.id) - rotationRank.get(b.id));
+        relatedFallback = [...fromCat, ...rest].slice(0, r.length === 0 ? 12 : 8);
+      }
     } else {
       const pr = (p) => p.price ?? Infinity;
       const disc = (p) => p.original_price && p.price ? (p.original_price - p.price) / p.original_price : 0;
-      r.sort({ new: (a, b) => (b.created_at > a.created_at ? 1 : -1), popular: (a, b) => b.view_count - a.view_count || b.is_popular - a.is_popular, recommended: (a, b) => rotationRank.get(a.id) - rotationRank.get(b.id), price_asc: (a, b) => pr(a) - pr(b), price_desc: (a, b) => (b.price ?? -1) - (a.price ?? -1), discount: (a, b) => disc(b) - disc(a) }[so]);
+      if (so === 'recommended') {
+        const seen = getSeenSet(fc);
+        const unseenCount = r.filter((p) => !seen.has(p.id)).length;
+        const useSeen = unseenCount >= Math.min(4, r.length) ? seen : new Set();
+        r.sort((a, b) => (useSeen.has(a.id) ? 1 : 0) - (useSeen.has(b.id) ? 1 : 0) || rotationRank.get(a.id) - rotationRank.get(b.id));
+      } else {
+        r.sort({ new: (a, b) => (b.created_at > a.created_at ? 1 : -1), popular: (a, b) => b.view_count - a.view_count || b.is_popular - a.is_popular, price_asc: (a, b) => pr(a) - pr(b), price_desc: (a, b) => (b.price ?? -1) - (a.price ?? -1), discount: (a, b) => disc(b) - disc(a) }[so]);
+      }
     }
-    $('#count').textContent = `${r.length} product${r.length === 1 ? '' : 's'}`; const w = await wishlistIds();
-    $('#list').innerHTML = r.length ? r.slice(0, shown).map((p) => productCard(p, w)).join('') : `<div class="empty" style="grid-column:1/-1"><img src="assets/img/empty.svg" alt=""><p>No products match. Try another filter or search.</p></div>`;
+    const w = await wishlistIds();
+    if (r.length) {
+      $('#count').textContent = `${r.length} product${r.length === 1 ? '' : 's'}`;
+      let html = r.slice(0, shown).map((p) => productCard(p, w)).join('');
+      if (q && relatedFallback.length && r.length < 4) {
+        html += `<div style="grid-column:1/-1;margin:20px 0 4px"><h3 style="margin:0 0 8px">Milte-julte products</h3></div>` + relatedFallback.map((p) => productCard(p, w)).join('');
+      }
+      $('#list').innerHTML = html;
+      if (!q && so === 'recommended') rememberTop(fc, r);
+    } else if (q && relatedFallback.length) {
+      $('#count').textContent = `“${q}” exact nahi mila — ${relatedFallback.length} milte-julte products`;
+      const catChips = (matchedCats.length ? matchedCats : cats.slice(0, 6))
+        .map((c) => `<a class="chip" href="products.html?category=${encodeURIComponent(c.slug)}">${esc(c.name)}</a>`).join('');
+      $('#list').innerHTML = `<div style="grid-column:1/-1;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin-bottom:6px">
+        <p style="margin:0 0 8px;font-weight:600">“${esc(q)}” abhi exact available nahi hai — ye milte-julte products aur categories dekhein:</p>
+        <div class="row" style="flex-wrap:wrap;gap:6px">${catChips}</div>
+      </div>` + relatedFallback.map((p) => productCard(p, w)).join('');
+    } else {
+      $('#count').textContent = '0 products';
+      $('#list').innerHTML = `<div class="empty" style="grid-column:1/-1"><img src="assets/img/empty.svg" alt=""><p>No products match. Try another filter or search.</p></div>`;
+    }
     $('#more').hidden = r.length <= shown; };
   ['#f-cat', '#f-brand', '#f-type', '#f-sort', '#f-stock'].forEach((s) => $(s).addEventListener('change', () => { shown = 24; draw(); }));
   $('#more').onclick = () => { shown += 24; draw(); }; draw();

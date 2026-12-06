@@ -179,6 +179,7 @@ export async function chrome() {
   updateBadges(); reveal(); initTilt();
   festivalHook(s, page);
   import('./visualsearch.js').then((m) => m.initCameraSearch()).catch(() => {});
+  import('./search-smart.js').then((m) => m.initSmartSearch()).catch(() => {});
 }
 // Team section in the footer (migration 0044): the people the admin made visible, in their order. Nothing renders when there are none.
 export const teamCardHtml = (m) => {
