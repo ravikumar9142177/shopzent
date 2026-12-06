@@ -216,7 +216,7 @@ export async function checkout() {
       + (q.coupon_discount > 0 ? `<div class="ln disc"><span>Coupon Discount (${esc(q.coupon?.code || '')})</span><span>−${inr(q.coupon_discount)}</span></div>` : '')
       + (coinRs > 0 ? `<div class="ln disc"><span>Coins Discount</span><span>−${inr(coinRs)}</span></div>` : '')
       + (useW > 0 ? `<div class="ln disc"><span>Wallet Credit</span><span>−${inr(useW)}</span></div>` : '')
-      + `<div class="ln"><span>Delivery Charges</span><span>${Number(q.delivery_fee || 0) > 0 ? inr(q.delivery_fee) : '<b style="color:#4ade80">FREE</b>'}</span></div>`
+      + `<div class="ln"><span>Delivery Charges</span><span>${Number(q.delivery_charge || 0) > 0 ? inr(q.delivery_charge) : '<b style="color:#4ade80">FREE</b>'}</span></div>`
       + `<div class="ln tot"><span>Final Payable Amount</span><span>${inr(finalPay)}</span></div>`
       + (totalSaved > 0 ? `<div class="co-save-pill">🎉 Total Savings: ${inr(totalSaved)} on this order</div>` : '');
     const _below = q.min_order > 0 && q.subtotal - q.product_discount - q.coupon_discount < q.min_order; $('#oe').textContent = _below ? `Minimum order ${inr(q.min_order)} chahiye (delivery alag). Cart me aur saman jodein.` : ''; $('#po').disabled = _below; };
