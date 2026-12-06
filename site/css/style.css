@@ -13,3 +13,19 @@
 .search-sug .sug-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .search-sug .sug-sub{font-size:12px;color:var(--muted,#64748b)}
 .search-sug .sug-all{display:block;text-align:center;padding:10px;font-size:13px;font-weight:700;color:var(--pri,#0f172a);text-decoration:none;background:var(--bg,#f8fafc)}
+
+/* Step 4: Crisp real photo tiles for category cards */
+.cat .ic{width:64px;height:64px;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0f172a;box-shadow:0 6px 16px rgba(15,23,42,.12);flex-shrink:0}
+.cat .ic img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* Step 12: Premium 3D Black Coupon Cards */
+.cpn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.cpn-3d{position:relative;display:flex;align-items:center;gap:14px;padding:18px 20px;border-radius:18px;background:linear-gradient(145deg,#111318 0%,#07080b 60%,#181b24 100%);color:#f8fafc;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 36px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.14);transform:perspective(800px) translateZ(0);transition:transform .2s ease,box-shadow .2s ease}
+.cpn-3d:hover{transform:perspective(800px) translateY(-3px) rotateX(1.5deg);box-shadow:0 24px 44px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.22)}
+.cpn-3d .cpn-badge{flex-shrink:0;min-width:74px;padding:12px 10px;border-radius:12px;background:linear-gradient(135deg,#f59e0b,#fbbf24);color:#0b0d12;font-weight:900;font-size:13px;text-align:center;letter-spacing:.3px;box-shadow:0 6px 16px rgba(245,158,11,.35)}
+.cpn-3d .cpn-body{min-width:0;flex:1}
+.cpn-3d .cpn-lbl{font-size:10px;letter-spacing:1.2px;color:#94a3b8;font-weight:700;margin-bottom:2px}
+.cpn-3d .cpn-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.15rem;font-weight:800;letter-spacing:1px;color:#fff}
+.cpn-3d .cpn-meta{font-size:12px;color:#cbd5e1;margin-top:4px;line-height:1.35}
+.cpn-3d .cpn-copy{flex-shrink:0;padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#fff;color:#0b0d12;font-weight:800;font-size:12px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:transform .15s ease,background .15s ease}
+.cpn-3d .cpn-copy:hover{background:#fde68a;transform:scale(1.03)}

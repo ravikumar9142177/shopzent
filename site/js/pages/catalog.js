@@ -139,7 +139,7 @@ async function featuredCoupon() {
   const off = f.discount_type === 'percent' ? `${Number(f.discount_value)}% off` : `₹${Number(f.discount_value)} off`;
   const min = Number(f.min_order) > 0 ? ` · min order ₹${Number(f.min_order)}` : '';
   const until = f.show_until ? ` · ${new Date(f.show_until).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} tak` : '';
-  return `<div class="coupon feat-coupon"><div class="pct">🎟️<small>AAJ KA</small></div><div><div style="font-weight:700">Aaj ka coupon: <code class="fc-code">${esc(f.code)}</code></div><div class="small" style="opacity:.92">${esc(off + min + until)}</div></div><button class="cbtn" type="button" data-copy="${esc(f.code)}">Copy</button></div>`;
+  return `<div class="cpn-3d"><div class="cpn-badge">${esc(off)}</div><div class="cpn-body"><div class="cpn-lbl">FEATURED COUPON</div><div class="cpn-code">${esc(f.code)}</div><div class="cpn-meta">${esc((min ? min.replace(/^ · /, '') : 'All direct orders') + until)}</div></div><button class="cpn-copy" type="button" data-copy="${esc(f.code)}">Copy code</button></div>`;
 }
 export const couponHint = () => `<div class="coupon"><div class="pct">🎟️<small>CODE</small></div><div><div style="font-weight:700">Have a coupon code?</div><div class="small" style="opacity:.92">Apply it at checkout — your discount is checked and calculated securely.</div></div><a class="cbtn" href="offers.html">How it works</a></div>`;
 export const videoCard = (v) => `<article class="vcard"><a class="th" href="#" data-video="${esc(v.id)}" aria-label="Play ${esc(v.title)}"><img loading="lazy" src="${esc(media(v.thumbnail_url) || 'assets/banners/promo.svg')}" alt=""><span class="play"><span>${IC.play}</span></span></a><div class="b"><span class="tag ${v.kind === 'promo' ? 'pink' : 'cyan'}">${v.kind === 'promo' ? 'Promo' : 'Tutorial'}</span><h3 style="margin:8px 0 4px;font-size:.95rem">${esc(v.title)}</h3><p class="small muted" style="margin:0">${esc(v.description || '')}</p></div></article>`;
@@ -360,10 +360,37 @@ export async function adsPage() {
 }
 export async function offersPage() {
   const s = await settings();
-  main().innerHTML = `<div class="phead"><div class="container"><div class="crumbs"><a href="index.html">Home</a> / Coupons & Offers</div><h1>Coupons & offers</h1><p class="muted" style="margin:0">Have a coupon code? Apply it at checkout.</p></div></div>
-  <div class="container sec"><div class="card pad offer-cta" style="text-align:center"><div style="font-size:2.2rem" aria-hidden="true">🎟️</div><h2 style="margin:6px 0">Have a coupon code? Apply it at checkout</h2><p class="muted" style="max-width:560px;margin:0 auto 14px">Coupon codes are shared personally by SHOPZENT — they aren't listed publicly. If you have one, add your items to the cart and type the code in the <b>Coupon code</b> box on the checkout page. You'll see the discount before you pay.</p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap"><a class="btn" href="products.html">Start shopping</a><a class="btn sec" href="cart.html" style="white-space:nowrap">Go to cart</a></div></div>
-  <div class="card pad" style="margin-top:20px"><h3>How coupons work</h3><ul class="small muted"><li>Coupons apply to eligible <b>SHOPZENT direct purchases</b> only — not to Amazon / Flipkart affiliate products.</li><li>Some products or categories may be excluded; a minimum order value or maximum discount may apply.</li><li>Only one coupon per order unless a coupon says it can be combined.</li><li>If a coupon is invalid, expired, used up or not applicable you'll see a clear message at checkout.</li></ul><a href="coupon-terms.html">Full coupon terms</a></div>
-  <div class="sec-h" style="margin-top:26px"><h2>Today's deals</h2><a href="deals.html">See all →</a></div><div class="grid" id="od">${skeletonCards(4)}</div></div>`;
+  main().innerHTML = `<div class="phead"><div class="container"><div class="crumbs"><a href="index.html">Home</a> / Coupons & Offers</div><h1>Coupons &amp; Offers</h1><p class="muted" style="margin:0">Copy any active coupon card and apply it at checkout.</p></div></div>
+  <div class="container sec">
+    <div id="cpn-list" class="cpn-grid"></div>
+    <div class="card pad" style="margin-top:20px"><h3>How coupons work</h3><ul class="small muted"><li>Coupons apply to eligible <b>SHOPZENT direct purchases</b> only — not to Amazon / Flipkart affiliate products.</li><li>Some products or categories may be excluded; a minimum order value or maximum discount may apply.</li><li>Only one coupon per order unless a coupon says it can be combined.</li><li>If a coupon is invalid, expired, used up or not applicable you'll see a clear message at checkout.</li></ul><a href="coupon-terms.html">Full coupon terms</a></div>
+    <div class="sec-h" style="margin-top:26px"><h2>Today's deals</h2><a href="deals.html">See all →</a></div><div class="grid" id="od">${skeletonCards(4)}</div>
+  </div>`;
+  const cpns = await api.rpc('public_coupons').catch(() => []);
+  const listEl = $('#cpn-list');
+  if (Array.isArray(cpns) && cpns.length) {
+    listEl.innerHTML = cpns.map((c) => {
+      const off = c.discount_type === 'percent' ? `${Number(c.discount_value)}% OFF` : `₹${Number(c.discount_value)} OFF`;
+      const min = Number(c.min_order) > 0 ? `Min order ₹${Number(c.min_order)}` : 'No minimum order';
+      const maxD = Number(c.max_discount) > 0 ? ` · Max ₹${Number(c.max_discount)}` : '';
+      const expRaw = c.expires_at || c.show_until;
+      const exp = expRaw ? `Valid till ${new Date(expRaw).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Active offer';
+      return `<div class="cpn-3d">
+        <div class="cpn-badge">${esc(off)}</div>
+        <div class="cpn-body">
+          <div class="cpn-lbl">SHOPZENT COUPON</div>
+          <div class="cpn-code">${esc(c.code)}</div>
+          <div class="cpn-meta">${esc(min + maxD)} · ${esc(exp)}</div>
+        </div>
+        <button class="cpn-copy" type="button" data-copy="${esc(c.code)}">Copy</button>
+      </div>`;
+    }).join('');
+    $$('[data-copy]', listEl).forEach((b) => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied ✓'; toast(`Coupon ${b.dataset.copy} copied!`); setTimeout(() => { b.textContent = 'Copy'; }, 1800); } catch { toast('Code: ' + b.dataset.copy); }
+    });
+  } else {
+    listEl.innerHTML = `<div class="cpn-3d"><div class="cpn-badge">CODE</div><div class="cpn-body"><div class="cpn-lbl">HAVE A COUPON?</div><div class="cpn-code">Apply at Checkout</div><div class="cpn-meta">Enter your personal SHOPZENT code at checkout for instant savings.</div></div><a class="cpn-copy" href="cart.html">Go to cart</a></div>`;
+  }
   const d = await api.select('products', { ...PUB, eq: { published: true, is_deal: true }, limit: 8 }); await renderProducts($('#od'), d, 'Deals will appear here.');
 }
 export async function aboutPage() {
