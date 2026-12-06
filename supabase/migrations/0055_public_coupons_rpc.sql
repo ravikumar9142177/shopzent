@@ -1,5 +1,6 @@
--- 0055: safe read-only RPC returning ONLY active public coupons for the 3D Coupon Cards section.
-create or replace function public.public_coupons()
+-- 0055: safe read-only RPC returning ONLY active public coupons for 3D Coupon Cards.
+drop function if exists public.public_coupons();
+create function public.public_coupons()
 returns table (
   code text,
   discount_type text,
