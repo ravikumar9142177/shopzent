@@ -92,7 +92,7 @@ export async function arcadePage() {
         if (f.size > 3 * 1024 * 1024) { $('#aw-msg').textContent = 'Photo 3 MB se chhoti honi chahiye.'; return; }
         try {
           $('#aw-msg').textContent = 'Photo upload ho rahi hai…';
-          const up = await api.upload('public-media', f, 'game-winners');
+          const meNow = await profile(); const up = await api.upload('public-media', f, 'game-winners/' + (meNow?.id || 'u'));
           uploadedUrl = up.url;
           $('#aw-msg').textContent = 'Photo upload ho gayi ✓ Ab Save karein.';
         } catch (e) { $('#aw-msg').textContent = errText(e); }
