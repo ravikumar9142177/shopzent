@@ -22,6 +22,10 @@ export async function renderFestivalStudio({ main, head, call, ok, bad }) {
   <div class="card pad" style="margin-bottom:14px">
     <h3 style="margin-top:0">2. Festival aur look chuniye</h3>
     <label class="small">Festival<select id="fs-fest" style="width:100%;margin-top:4px">${FESTIVALS.map((f) => `<option value="${f.id}">${f.icon} ${esc(f.name)}</option>`).join('')}</select></label>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn xs sec" id="fs-add-custom">+ Apna naya festival add karein</button>
+      <span class="tiny muted" id="fs-custom-msg"></span>
+    </div>
     <p class="tiny muted" style="margin:10px 0 6px">Look chuniye (har festival ke 10 look; neeche chhota preview):</p>
     <div id="fs-looks" class="fs-looks"></div>
   </div>
@@ -39,6 +43,16 @@ export async function renderFestivalStudio({ main, head, call, ok, bad }) {
       <label class="small">Khatam (IST)<input type="datetime-local" id="fs-en" style="display:block"></label>
     </div>
     <p class="tiny muted" style="margin:6px 0 0">Date khali = koi limit nahi. Time IST me likhiye.</p>
+    <h4 style="margin:14px 0 6px">Festival Logo &amp; App/APK Icon (har festival ke liye alag)</h4>
+    <div class="row" style="gap:10px;flex-wrap:wrap">
+      <label class="small" style="flex:1;min-width:200px">Festival Site Logo URL (blank = default logo)<input id="fs-logo" placeholder="https://..." style="width:100%;margin-top:4px"></label>
+      <label class="small" style="flex:1;min-width:200px">Festival App / APK Icon URL<input id="fs-apk-ic" placeholder="https://..." style="width:100%;margin-top:4px"></label>
+    </div>
+    <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap">
+      <label class="btn xs sec" style="cursor:pointer">📤 Upload Site Logo<input type="file" id="fs-logo-f" accept="image/png,image/jpeg,image/webp" hidden></label>
+      <label class="btn xs sec" style="cursor:pointer">📤 Upload APK Logo<input type="file" id="fs-apk-f" accept="image/png,image/jpeg,image/webp" hidden></label>
+      <span class="tiny muted" id="fs-lmsg"></span>
+    </div>
     <h4 style="margin:14px 0 6px">Festival tune</h4>
     <label class="row small" style="gap:8px"><input type="checkbox" id="fs-tune" checked> Tune chalu (customer ke pehle tap/scroll par ek baar bajegi; mute button hai)</label>
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sec sm" id="fs-tplay" type="button">▶ Tune sunein</button><span class="tiny muted">Custom file nahi hai to chune hue festival ki original jingle bajegi.</span></div>
@@ -119,9 +133,63 @@ export async function renderFestivalStudio({ main, head, call, ok, bad }) {
   $('#fs-tup').onclick = async () => { const f = $('#fs-tfile').files[0]; const m = $('#fs-tmsg'); try { await checkFile(f, ['mp3', 'm4a', 'ogg', 'aac', 'wav'], 2); m.textContent = 'Upload ho raha hai…'; const mime = { mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', aac: 'audio/aac', wav: 'audio/wav' }[(f.name.split('.').pop() || '').toLowerCase()]; const r = await api.upload('public-media', new File([f], f.name, { type: mime }), 'settings/festival-audio'); if (!r?.url || !/^https:\/\//.test(r.url)) throw new Error('upload'); st.tune_url = r.url; $('#fs-turl').value = r.url; m.textContent = 'Upload ho gaya. Save karein to site par ye tune bajegi.'; } catch (x) { m.textContent = x.message === 'upload' ? 'Upload nahi hua, dobara try karein.' : errText(x); } };
   $('#fs-tclear').onclick = () => { st.tune_url = null; $('#fs-turl').value = ''; $('#fs-tmsg').textContent = 'Custom tune hata di. Save karein.'; };
   $('#fs-turl').addEventListener('change', (e) => { const v = e.target.value.trim(); st.tune_url = v || null; });
+
+  // Load any custom festivals saved in site_settings.custom_festivals
+  let customFests = [];
+  try {
+    const cfRows = await api.select('site_settings', { eq: { key: 'custom_festivals' } });
+    customFests = Array.isArray(cfRows[0]?.value) ? cfRows[0].value : [];
+  } catch {}
+  const syncCustomOptions = () => {
+    const sel = $('#fs-fest');
+    sel.querySelectorAll('option[data-custom]').forEach((o) => o.remove());
+    customFests.forEach((cf) => {
+      if (!FESTIVALS.some((x) => x.id === cf.id)) {
+        FESTIVALS.push({ id: cf.id, name: cf.name, icon: cf.icon || '🎉', greeting: cf.greeting || ('Happy ' + cf.name + '!'), accent: cf.accent || '#f59e0b', motifs: ['✨', '🎉', cf.icon || '✨'] });
+      }
+      const o = document.createElement('option');
+      o.value = cf.id; o.dataset.custom = '1'; o.textContent = `${cf.icon || '🎉'} ${cf.name} (Custom)`;
+      sel.appendChild(o);
+    });
+    if (st.theme && sel.querySelector(`option[value="${st.theme}"]`)) sel.value = st.theme;
+  };
+  syncCustomOptions();
+  if ($('#fs-logo')) $('#fs-logo').value = st.logo_url || '';
+  if ($('#fs-apk-ic')) $('#fs-apk-ic').value = st.apk_icon_url || '';
+  const upFestImg = (inpId, targetId) => {
+    const inp = $(inpId); if (!inp) return;
+    inp.onchange = async () => {
+      const f = inp.files[0]; inp.value = ''; if (!f) return;
+      try {
+        await checkFile(f, ['png', 'jpg', 'webp'], 4);
+        $('#fs-lmsg').textContent = 'Upload ho raha hai…';
+        const r = await api.upload('public-media', f, 'festivals');
+        $(targetId).value = r.url;
+        $('#fs-lmsg').textContent = 'Upload ho gaya ✓ Save karein.';
+      } catch (e) { $('#fs-lmsg').textContent = e.message || 'Upload failed'; }
+    };
+  };
+  upFestImg('#fs-logo-f', '#fs-logo');
+  upFestImg('#fs-apk-f', '#fs-apk-ic');
+  $('#fs-add-custom').onclick = async () => {
+    const name = prompt('Naye festival ka naam likhein (jaise: Chhath Special, Summer Sale, Eid Mubarak):');
+    if (!name || !name.trim()) return;
+    const icon = prompt('Emoji icon likhein (jaise 🎉, 🪔, 🎊):', '🎉') || '🎉';
+    const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || ('custom-' + Date.now());
+    const rec = { id, name: name.trim(), icon: icon.trim().slice(0, 4), greeting: 'Happy ' + name.trim() + '!', accent: $('#fs-acc')?.value || '#f59e0b' };
+    customFests = [...customFests.filter((x) => x.id !== id), rec];
+    try {
+      await api.upsert('site_settings', { key: 'custom_festivals', value: customFests, is_public: true }, 'key');
+      syncCustomOptions();
+      setFestival(id);
+      $('#fs-custom-msg').textContent = `"${rec.name}" add ho gaya ✓`;
+      ok('Custom festival added ✓');
+    } catch (e) { bad(e); }
+  };
+
   $('#fs-save').onclick = async () => {
     const c = readCfg();
-    c.tune_url = $('#fs-turl').value.trim() || null;
+    c.tune_url = $('#fs-turl').value.trim() || null; c.logo_url = $('#fs-logo')?.value.trim() || null; c.apk_icon_url = $('#fs-apk-ic')?.value.trim() || null;
     if (c.offer.headline.length > 60 || c.offer.text.length > 160 || c.title.length > 60 || c.greeting.length > 160) return bad(new Error('Text bahut lamba hai (title 60, greeting 160, offer 60/160 tak).'));
     if (c.enabled && c.starts_at && c.ends_at && c.ends_at <= c.starts_at) return bad(new Error('Khatam ka time shuru ke time ke baad ka hona chahiye.'));
     const f = F(); const when2 = c.starts_at || c.ends_at ? `${c.starts_at ? when(c.starts_at) : 'abhi'} → ${c.ends_at ? when(c.ends_at) : 'limit nahi'}` : 'date limit nahi';

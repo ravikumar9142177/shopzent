@@ -128,6 +128,7 @@ function fieldHtml(f, v) { const id = 'f_' + f.k; const req = f.req ? 'required'
     case 'kv': return wrap(`<div id="${id}_kv">${Object.entries(v || {}).map(([a, b]) => kvRow(a, b)).join('')}</div><button type="button" class="btn xs sec" id="${id}_add">+ Add row</button>`);
     case 'sizes': return wrap(sizesEditorHtml(f, v));
     case 'multi': return wrap(`<select id="${id}" multiple size="5">${f.opts.map(([o, l]) => `<option value="${esc(o)}" ${(v || []).includes(o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`);
+    case 'color': return wrap(`<div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><input id="${id}_pick" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? esc(v) : '#111827'}" style="width:46px;height:38px;padding:2px;cursor:pointer;flex-shrink:0"><input id="${id}" type="text" placeholder="blank = default (e.g. #0b0d12)" maxlength="20" value="${esc(v ?? '')}" style="flex:1"><button type="button" class="btn xs ghost" id="${id}_clr">Reset</button></div>`);
     default: return wrap(`<input id="${id}" type="${f.type === 'url' ? 'url' : 'text'}" maxlength="${f.max || 300}" value="${esc(v ?? '')}" ${req} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>`);
   } }
 const kvRow = (a = '', b = '') => `<div class="kv-row"><input placeholder="Name" value="${esc(a)}" maxlength="60"><input placeholder="Value" value="${esc(b)}" maxlength="300"><button type="button" class="btn xs ghost" data-rmkv>✕</button></div>`;
@@ -144,6 +145,9 @@ function bindFields(el, fields, folder) {
       el.querySelector(`#${id}_addn`).onclick = () => { const x = el.querySelector(`#${id}_new`); add(x.value); x.value = ''; };
       el.querySelector(`#${id}_new`).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector(`#${id}_addn`).click(); } };
       list.onclick = (e) => { if (e.target.dataset.rmsz !== undefined) e.target.closest('.sz-row').remove(); }; }
+    if (f.type === 'color') { const pk = el.querySelector(`#${id}_pick`), tx = el.querySelector('#' + id), cl = el.querySelector(`#${id}_clr`);
+      if (pk && tx) { pk.oninput = () => { tx.value = pk.value; }; tx.oninput = () => { if (/^#[0-9a-fA-F]{6}$/.test(tx.value.trim())) pk.value = tx.value.trim(); }; }
+      if (cl && tx) cl.onclick = () => { tx.value = ''; }; }
     if (f.type === 'kv') { const box = el.querySelector(`#${id}_kv`); el.querySelector(`#${id}_add`).onclick = () => box.insertAdjacentHTML('beforeend', kvRow()); box.onclick = (e) => { if (e.target.dataset.rmkv !== undefined) e.target.closest('.kv-row').remove(); }; }
   });
   const sync = () => fields.forEach((f) => { if (f.show) { const w = el.querySelector(`[data-fk="${f.k}"]`); if (w) w.style.display = f.show(readFields(el, fields, true)) ? '' : 'none'; } });
@@ -391,15 +395,17 @@ M.coins = async () => {
   const draw = async () => { const o = await api.rpc('admin_coin_overview'); const led = await api.rpc('admin_coin_ledger', { p_limit: 200 });
     main().innerHTML = head('Coins & loyalty credits') + `<div class="alert warn small"><b>Coins are internal loyalty points</b> for promotions. They are NOT money, NOT rupees, NOT UPI funds and NOT withdrawable. The 5,000,000,000 supply is an internal display figure for issuing promotions.</div>
     <div class="coin-hero"><span class="small" style="opacity:.8">Available promotional coin balance (treasury)</span><b>🪙 ${num(o.treasury_available)}</b><div class="row small" style="gap:18px;opacity:.9;margin-top:6px"><span>Total supply ${num(o.total_supply)}</span><span>Issued ${num(o.issued)}</span><span>Reversed ${num(o.reversed)}</span><span>Redeemed ${num(o.redeemed)}</span><span>Expired ${num(o.expired)}</span></div><div style="margin-top:8px">${o.enabled ? '<span class="tag green">Coin system ON</span>' : '<span class="tag red">Coin system OFF</span>'}</div></div>
-    <div class="grid g2" style="margin-top:16px"><form class="card pad" id="ct"><h3>Send coins to a customer</h3><div class="field"><label for="tg">Customer ID or Wallet ID</label><div class="row" style="flex-wrap:nowrap"><input id="tg" placeholder="SZC-XXXXXXXX or SZW-XXXXXXXX" required><button type="button" class="btn sec sm" id="fd">Find</button></div><div id="fdr" class="small muted"></div></div>
+    <div class="grid g2" style="margin-top:16px"><form class="card pad" id="ct"><h3>Credit / Debit customer coins</h3><div class="field"><label for="cdir">Action (Credit ya Debit)</label><select id="cdir"><option value="credit">➕ Credit — Customer ko coins bhejein</option><option value="debit">➖ Debit — Customer wallet se coins wapas lein</option></select></div><div class="field"><label for="tg">Customer ID or Wallet ID</label><div class="row" style="flex-wrap:nowrap"><input id="tg" placeholder="SZC-XXXXXXXX or SZW-XXXXXXXX" required><button type="button" class="btn sec sm" id="fd">Find</button></div><div id="fdr" class="small muted"></div></div>
       <div class="field"><label for="cn">Number of coins</label><input id="cn" type="number" min="1" step="1" required></div><div class="field"><label for="cnote">Internal note (required)</label><input id="cnote" maxlength="300" required></div><p class="err" id="ce"></p><button class="btn">Confirm transfer</button><p class="tiny muted">Asks for a fresh authenticator code. Recorded permanently.</p></form>
     <form class="card pad" id="cs"><h3>Coin settings</h3><div class="field"><label class="row" style="gap:8px"><input type="checkbox" id="se" ${o.settings.enabled ? 'checked' : ''}> Coin system enabled</label></div><div class="field"><label for="sx">Coin expiry (days after issue, blank = never)</label><input id="sx" type="number" min="1" value="${o.settings.expiry_days ?? ''}"></div><div class="field"><label for="sr">Promotional coin rules (shown to customers)</label><textarea id="sr" maxlength="2000">${esc(o.settings.rules || '')}</textarea></div><button class="btn sec">Save settings</button></form></div>
     <h2 style="margin-top:22px">Transfer history</h2>${tbl(['When', 'Ref', 'Customer', 'Type', 'Coins', 'Note', ''], led.map((l) => `<tr><td class="tiny">${fmtDate(l.created_at)}</td><td class="tiny"><code>${esc(l.txn_ref)}</code></td><td class="tiny">${l.customer_id ? `<code>${esc(l.customer_id)}</code><br><code>${esc(l.wallet_id || '')}</code>` : '<i>Treasury</i>'}</td><td>${esc(l.kind)}</td><td style="font-weight:700">${num(l.coins)}</td><td class="tiny">${esc(l.note || '')}${l.expires_at ? '<br>expires ' + fmtDate(l.expires_at, false) : ''}</td><td>${l.kind === 'issue' && !led.some((x) => x.reverses_id === l.id) ? `<button class="btn xs ghost" data-rev="${l.id}">Reverse</button>` : ''}</td></tr>`), 'No coin transactions yet.')}`;
     $('#fd').onclick = async () => { const r = await api.rpc('admin_search_customers', { p_q: $('#tg').value.trim() }); const u = r.find((x) => x.customer_id === $('#tg').value.trim().toUpperCase() || x.wallet_id === $('#tg').value.trim().toUpperCase()) || (r.length === 1 ? r[0] : null);
       $('#fdr').innerHTML = u ? `✓ ${esc(u.full_name)} · ${esc(u.customer_id)} · ${esc(u.wallet_id)} · current coins ${num(u.coin_balance)}` : r.length ? `${r.length} matches — type the full ID` : 'No customer found'; if (u) $('#tg').value = u.customer_id; };
     $('#ct').onsubmit = async (e) => { e.preventDefault(); const coins = parseInt($('#cn').value); const t = $('#tg').value.trim().toUpperCase(), note = $('#cnote').value.trim(); if (!t || !(coins > 0) || note.length < 3) { $('#ce').textContent = 'Fill the customer ID, coins and a note.'; return; }
-      if (!await confirmBox('Confirm coin transfer', `Send ${num(coins)} loyalty coins to ${t}? (Coins are not money.)`, { ok: 'Send coins' })) return;
-      try { await call('admin_coin_transfer', { p_target: t, p_coins: coins, p_note: note, p_idempotency_key: ik() }); ok('Coins sent ✓'); draw(); } catch (x) { $('#ce').textContent = errText(x); } };
+      const dir = $('#cdir')?.value || 'credit';
+      const isDebit = dir === 'debit';
+      if (!await confirmBox(isDebit ? 'Confirm coin debit' : 'Confirm coin credit', isDebit ? `Deduct ${num(coins)} coins from ${t} back to Admin Treasury?` : `Send ${num(coins)} loyalty coins to ${t}? (Coins are not money.)`, { ok: isDebit ? 'Debit coins' : 'Send coins', danger: isDebit })) return;
+      try { await call(isDebit ? 'admin_coin_debit' : 'admin_coin_transfer', { p_target: t, p_coins: coins, p_note: note, p_idempotency_key: ik() }); ok(isDebit ? 'Coins debited ✓' : 'Coins sent ✓'); draw(); } catch (x) { $('#ce').textContent = errText(x); } };
     $('#cs').onsubmit = async (e) => { e.preventDefault(); try { await call('admin_set_coin_settings', { p_enabled: $('#se').checked, p_expiry_days: $('#sx').value ? parseInt($('#sx').value) : null, p_rules: $('#sr').value.trim() }); ok('Coin settings saved'); draw(); } catch (x) { bad(x); } };
     main().querySelectorAll('[data-rev]').forEach((b) => b.onclick = async () => { const n = await confirmBox('Reverse this transfer?', 'Creates an opposite ledger entry (the original stays visible). Only possible once.', { ok: 'Reverse', danger: true, input: 'Reason' }); if (!n) return; try { await call('admin_coin_reverse', { p_ledger_id: Number(b.dataset.rev), p_note: n, p_idempotency_key: ik() }); ok('Reversed'); draw(); } catch (x) { bad(x); } });
   }; await draw();
@@ -526,12 +532,24 @@ M.settings = async () => {
     ['payment', '💳 UPI payment (Super Admin, needs fresh 2FA)', [{ k: 'upi_id', label: 'UPI ID (e.g. yourname@okaxis)', hint: 'Exactly as in your UPI app. Leave blank until you have it.' }, { k: 'payee_name', label: 'Payee name shown to customers' }, { k: 'qr_url', label: 'Official UPI QR code image (upload the real QR from your UPI/bank app)', type: 'image', full: true }, { k: 'instructions', label: 'Extra payment instructions', type: 'textarea', full: true }], true],
     ['gateway_config', '🌐 Payment gateway controls (Super Admin, needs fresh 2FA)', [{ k: 'manual_upi_enabled', label: 'Manual UPI / QR enabled', type: 'bool', def: true }, { k: 'razorpay_enabled', label: 'Razorpay enabled (checkout remains off until server credentials + webhook are configured)', type: 'bool', def: false }, { k: 'razorpay_key_id', label: 'Razorpay public Key ID (never enter Secret Key here)' }, { k: 'cashfree_enabled', label: 'Cashfree enabled (checkout remains off until server credentials + webhook are configured)', type: 'bool', def: false }, { k: 'cashfree_app_id', label: 'Cashfree App ID (public identifier only)' }, { k: 'stripe_enabled', label: 'Stripe enabled (international; requires server-side integration)', type: 'bool', def: false }, { k: 'stripe_publishable_key', label: 'Stripe publishable key (public identifier only)' }, { k: 'paypal_enabled', label: 'PayPal enabled (international; requires server-side integration)', type: 'bool', def: false }, { k: 'paypal_client_id', label: 'PayPal Client ID (public identifier only)' }], false],
     ['contact', '📞 Contact details', [{ k: 'whatsapp', label: 'WhatsApp number (10 digits)' }, { k: 'email', label: 'Email' }, { k: 'hours', label: 'Support hours' }, { k: 'address', label: 'Address', full: true }], true],
+    ['design_theme', '🎨 Website Design & Colors (har color khud edit karein — blank = default)', [
+      { k: 'enabled', label: 'Custom Design Colors ON karein', type: 'bool', def: false, full: true },
+      { k: 'bg', label: 'Page Background Color', type: 'color' },
+      { k: 'card', label: 'Card Background Color', type: 'color' },
+      { k: 'ink', label: 'Main Text Color', type: 'color' },
+      { k: 'accent', label: 'Primary Accent / Buttons Color', type: 'color' },
+      { k: 'header_bg', label: 'Header / Navbar Color', type: 'color' },
+      { k: 'footer_bg', label: 'Footer Background Color', type: 'color' },
+      { k: 'wallet_bg', label: 'Wallet Card Background Color', type: 'color' },
+      { k: 'checkout_bg', label: 'Checkout Summary Card Color', type: 'color' },
+      { k: 'coupon_bg', label: 'Coupon 3D Card Color', type: 'color' },
+    ], true],
     ['brand', '🎨 Brand', [{ k: 'name', label: 'Site name' }, { k: 'tagline', label: 'Tagline' }, { k: 'logo_url', label: 'Logo (optional override; default is the SHOPZENT logo)', type: 'image', full: true }, { k: 'favicon_url', label: 'Favicon (optional)', type: 'image', full: true }], true],
     ['home', '🏠 Homepage', [{ k: 'hero_title', label: 'Hero title', full: true }, { k: 'hero_subtitle', label: 'Hero subtitle', type: 'textarea', full: true }, { k: 'announcement', label: 'Top announcement bar (blank = hidden)', full: true }], true],
     ['social', '🔗 Social links (https)', [{ k: 'instagram', label: 'Instagram', type: 'url' }, { k: 'youtube', label: 'YouTube', type: 'url' }, { k: 'facebook', label: 'Facebook', type: 'url' }, { k: 'x', label: 'X / Twitter', type: 'url' }, { k: 'telegram', label: 'Telegram', type: 'url' }], true],
     ['seo', '🔎 SEO', [{ k: 'default_title', label: 'Default title', full: true }, { k: 'default_description', label: 'Default description', type: 'textarea', full: true }, { k: 'og_image', label: 'Share image (1200×630)', type: 'image', full: true }], true],
     ['seller', '🏷️ Seller identity (shown at checkout)', [{ k: 'name', label: 'Business / seller name' }, { k: 'gstin', label: 'GSTIN (if registered)' }, { k: 'address', label: 'Business address', type: 'textarea', full: true }], true],
-    ['app', '📱 Android app: icon', [{ k: 'icon', label: 'App icon on customers\' phones (changes when they open the app)', type: 'select', opts: [['auto', 'Automatic (follows the festival)'], ['default', 'Normal logo'], ['diwali', 'Diwali / Dhanteras'], ['holi', 'Holi'], ['christmas', 'Christmas'], ['navratri', 'Navratri / Dussehra']] }], true],
+    ['app', '📱 Android app: icon', [{ k: 'icon', label: 'App icon on customers\' phones (changes when they open the app)', type: 'select', opts: [['auto', 'Automatic (follows the festival)'], ['default', 'Normal logo'], ['diwali', 'Diwali / Dhanteras'], ['holi', 'Holi'], ['christmas', 'Christmas'], ['navratri', 'Navratri / Dussehra']] }, { k: 'custom_logo_url', label: 'Custom App / APK Logo (apna koi bhi logo upload karein)', type: 'image', full: true }, { k: 'festival_logos', label: 'Har Festival ka Alag Logo (Key = festival slug jaise diwali/chhath, Value = image https:// URL)', type: 'kv', full: true }], true],
     ['app_push', '🔔 Android app: send a notification (saving sends it to everyone with the app, within ~15 min)', [{ k: 'title', label: 'Title', max: 60 }, { k: 'body', label: 'Message', type: 'textarea', full: true, max: 200 }], true],
     ['delivery_charge', '🚚 Delivery charge (per order)', [{ k: 'enabled', label: 'Charge delivery', type: 'bool', def: true }, { k: 'amount', label: 'Amount (₹)', type: 'number', step: '1' }, { k: 'first_free', label: 'First order free', type: 'bool', def: true }], true],
     ['delivery', '🚚 Delivery estimate', [{ k: 'estimate_text', label: 'Text shown on product & checkout pages', type: 'textarea', full: true }], true],
@@ -761,6 +779,65 @@ M.team = async () => {
     if (ed) { const r = ROWS.find((x) => x.id === ed.dataset.ed); if (r) openForm(r); }
     if (de) { if (!await confirmBox('Remove this person?', 'They disappear from the footer right away. This cannot be undone.', { ok: 'Remove', danger: true })) return; try { await api.remove('team_members', de.dataset.del); ok('Removed'); draw(); } catch (x) { bad(x); } } };
   await draw();
+
+  // --- Footer Creators (Promo & Video Creators) with Master ON/OFF toggle ---
+  const crWrap = document.createElement('div');
+  crWrap.style.marginTop = '32px';
+  main().appendChild(crWrap);
+  const drawCreators = async () => {
+    const sRows = await api.select('site_settings', { eq: { key: 'footer_creators' } }).catch(() => []);
+    const fc = sRows[0]?.value || { enabled: false, title: 'Our Creators', items: [] };
+    const items = Array.isArray(fc.items) ? fc.items : [];
+    const saveFc = async (next) => {
+      await api.upsert('site_settings', { key: 'footer_creators', value: next, is_public: true, updated_by: ME.id }, 'key');
+      ok('Creators updated ✓');
+      drawCreators();
+    };
+    crWrap.innerHTML = `<div class="card pad">
+      <div class="row between" style="gap:10px;flex-wrap:wrap;align-items:center">
+        <div><h2 style="margin:0">🎬 Footer Creators (Promo &amp; Video Creators)</h2>
+        <p class="small muted" style="margin:4px 0 0">Sirf tab footer par dikhega jab aap niche se ON karoge. Video aur promo creators ki photo yahan add karein.</p></div>
+        <button class="btn ${fc.enabled ? 'sec' : ''}" id="fc-tog" type="button">${fc.enabled ? '🟢 Footer par ON hai (Band karein)' : '⚪ Abhi BAND hai (ON karein)'}</button>
+      </div>
+      <div class="row" style="gap:10px;margin-top:12px;flex-wrap:wrap;align-items:end">
+        <label class="small" style="flex:1;min-width:180px">Heading<input id="fc-title" value="${esc(fc.title || 'Our Creators')}" maxlength="60"></label>
+        <button class="btn sm sec" id="fc-tsave" type="button">Heading save</button>
+        <button class="btn sm" id="fc-add" type="button">+ Add creator</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:14px">
+        ${items.map((c, idx) => `<div class="card pad" style="text-align:center">
+          ${c.photo_url ? `<img src="${esc(media(c.photo_url))}" alt="" style="width:76px;height:76px;border-radius:50%;object-fit:cover;margin:0 auto 8px">` : `<div style="width:76px;height:76px;border-radius:50%;background:#1e293b;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;margin:0 auto 8px">${esc((c.name || 'C').slice(0,2).toUpperCase())}</div>`}
+          <div style="font-weight:700">${esc(c.name)}</div>
+          <div class="tiny muted">${esc(c.role || 'Promo Creator')}</div>
+          <div class="row" style="justify-content:center;gap:6px;margin-top:8px">
+            <button class="btn xs sec" type="button" data-fced="${idx}">Edit</button>
+            <button class="btn xs ghost" type="button" data-fcdel="${idx}">🗑️</button>
+          </div>
+        </div>`).join('') || '<p class="small muted" style="grid-column:1/-1">Abhi koi creator add nahi kiya hai.</p>'}
+      </div>
+    </div>`;
+    crWrap.querySelector('#fc-tog').onclick = () => saveFc({ ...fc, enabled: !fc.enabled });
+    crWrap.querySelector('#fc-tsave').onclick = () => saveFc({ ...fc, title: crWrap.querySelector('#fc-title').value.trim() || 'Our Creators' });
+    const editModal = (cur, idx) => formModal(cur ? 'Edit creator' : 'Add promo / video creator', [
+      { k: 'name', label: 'Creator name', req: true, full: true },
+      { k: 'role', label: 'Role (e.g. Promo Video Creator, Reels Creator)', full: true },
+      { k: 'photo_url', label: 'Creator photo', type: 'image', full: true },
+      { k: 'link', label: 'Instagram / YouTube link (optional https://)', type: 'url', full: true },
+    ], cur || { role: 'Promo Video Creator' }, 'creators', async (d) => {
+      const nextItems = [...items];
+      const rec = { id: cur?.id || ('cr_' + Date.now()), name: d.name, role: d.role || 'Promo Video Creator', photo_url: d.photo_url || null, link: d.link || null };
+      if (idx != null) nextItems[idx] = rec; else nextItems.push(rec);
+      await saveFc({ ...fc, items: nextItems });
+    });
+    crWrap.querySelector('#fc-add').onclick = () => editModal(null, null);
+    crWrap.querySelectorAll('[data-fced]').forEach((b) => b.onclick = () => editModal(items[Number(b.dataset.fced)], Number(b.dataset.fced)));
+    crWrap.querySelectorAll('[data-fcdel]').forEach((b) => b.onclick = async () => {
+      if (!await confirmBox('Remove creator?', 'Footer creators list se hata diya jayega.', { ok: 'Remove', danger: true })) return;
+      const nextItems = items.filter((_, i) => i !== Number(b.dataset.fcdel));
+      await saveFc({ ...fc, items: nextItems });
+    });
+  };
+  await drawCreators();
 };
 M.festival = async () => (await import('./festival-studio.js')).renderFestivalStudio({ main, head, call, ok, bad });
 M['game-winners'] = async () => {

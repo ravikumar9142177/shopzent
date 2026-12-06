@@ -177,6 +177,8 @@ export async function chrome() {
   $$('[data-logout]').forEach((a) => a.addEventListener('click', async (e) => { e.preventDefault(); await api.auth.signOut(); resetProfile(); location.href = href('index.html'); }));
   $$('[data-logout-all]').forEach((a) => a.addEventListener('click', async (e) => { e.preventDefault(); if (!confirm('Sabhi devices se log out? Aapke saare phones/browsers se login band ho jayega.')) return; try { await api.rpc('log_auth_event', { p_action: 'logout_all', p_details: {} }); } catch {} await api.auth.signOut(true); resetProfile(); location.href = href('index.html'); }));
   updateBadges(); reveal(); initTilt();
+  applyDesignTheme(s.design_theme);
+  footerCreators(s.footer_creators);
   festivalHook(s, page);
   import('./visualsearch.js').then((m) => m.initCameraSearch()).catch(() => {});
   import('./search-smart.js').then((m) => m.initSmartSearch()).catch(() => {});
@@ -216,4 +218,43 @@ async function initBell() {
       { onOpen: (el) => { el.querySelector('#bell-refresh').onclick = () => location.reload(); } });
     if (rows.some((r) => !r.read_at)) { paint(0); api.rpc('mark_all_notifications_read').catch(() => {}); rows = rows.map((r) => ({ ...r, read_at: r.read_at || new Date().toISOString() })); }
   });
+}
+
+function applyDesignTheme(dt) {
+  const prev = document.getElementById('sz-design-theme');
+  if (prev) prev.remove();
+  if (!dt || !dt.enabled) return;
+  const okHex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : '';
+  const rules = [];
+  const rootVars = [];
+  if (okHex(dt.bg)) { rootVars.push(`--bg:${okHex(dt.bg)}`); rules.push(`body{background:${okHex(dt.bg)}!important}`); }
+  if (okHex(dt.card)) { rootVars.push(`--card:${okHex(dt.card)}`); rules.push(`.card,.pcard{background:${okHex(dt.card)}!important}`); }
+  if (okHex(dt.ink)) { rootVars.push(`--ink:${okHex(dt.ink)}`); rules.push(`body{color:${okHex(dt.ink)}!important}`); }
+  if (okHex(dt.accent)) { rootVars.push(`--pri:${okHex(dt.accent)}`, `--purple:${okHex(dt.accent)}`); rules.push(`.btn:not(.sec):not(.ghost):not(.wa){background:${okHex(dt.accent)}!important;border-color:${okHex(dt.accent)}!important}`); }
+  if (okHex(dt.header_bg)) rules.push(`.hdr,.nav{background:${okHex(dt.header_bg)}!important}`);
+  if (okHex(dt.footer_bg)) rules.push(`.ftr{background:${okHex(dt.footer_bg)}!important}`);
+  if (okHex(dt.wallet_bg)) rules.push(`.wallet-hero,.wcard,.coin-hero{background:${okHex(dt.wallet_bg)}!important}`);
+  if (okHex(dt.checkout_bg)) rules.push(`.co-3d-sum{background:${okHex(dt.checkout_bg)}!important}`);
+  if (okHex(dt.coupon_bg)) rules.push(`.cpn-3d{background:${okHex(dt.coupon_bg)}!important}`);
+  if (rootVars.length) rules.unshift(`:root{${rootVars.join(';')}}`);
+  if (!rules.length) return;
+  const st = document.createElement('style');
+  st.id = 'sz-design-theme';
+  st.textContent = rules.join('\n');
+  document.head.appendChild(st);
+}
+function footerCreators(fc) {
+  if (!fc || !fc.enabled || !Array.isArray(fc.items) || !fc.items.length) return;
+  const f = document.querySelector('footer.ftr');
+  if (!f || f.querySelector('.ftr-creators')) return;
+  const sec = document.createElement('section');
+  sec.className = 'ftr-creators';
+  sec.innerHTML = `<div class="container"><h2 class="ftr-team-h">${esc(fc.title || 'Our Creators')}</h2><div class="tm-grid">${fc.items.map((c) => {
+    const src = media(c.photo_url);
+    const ini = String(c.name || 'C').split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
+    const inner = `<div class="tm-photo">${src ? `<img src="${esc(src)}" alt="${esc(c.name)}" loading="lazy" decoding="async" width="240" height="240">` : `<span class="tm-ini">${esc(ini)}</span>`}</div><div class="tm-name">${esc(c.name)}</div><div class="tm-role">${esc(c.role || 'Promo Creator')}</div>`;
+    return c.link && safeUrl(c.link, false) ? `<a class="tm-card" href="${esc(c.link)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">${inner}</a>` : `<article class="tm-card">${inner}</article>`;
+  }).join('')}</div></div>`;
+  const team = f.querySelector('.ftr-team');
+  if (team) team.insertAdjacentElement('afterend', sec); else f.prepend(sec);
 }
